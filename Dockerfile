@@ -17,7 +17,11 @@ COPY --from=build /out/api /out/worker ./
 COPY migrations ./migrations
 COPY data ./data
 COPY adapters ./adapters
-RUN chmod +x /app/api /app/worker && chown -R pwuser:pwuser /app
+# Image bakes browsers into /ms-playwright, then deletes the venv that installed
+# them. We only need the matching Python package — do not run playwright install.
+RUN python3 -m pip install --no-cache-dir playwright==1.62.0 \
+    && chmod +x /app/api /app/worker \
+    && chown -R pwuser:pwuser /app
 ENV IAPI_MIGRATIONS=/app/migrations
 ENV IAPI_SAMPLE_PATH=/app/data/sample/sample_v1.yaml
 ENV IAPI_ADAPTERS=/app/adapters
