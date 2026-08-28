@@ -175,7 +175,7 @@ export async function fetchLiveCollect(params: {
   });
   let body = (await res.json()) as LiveCollect;
   const started = Date.now();
-  while (body.status === "RUNNING" && body.job_id && Date.now() - started < 70_000) {
+  while (body.status === "RUNNING" && body.job_id && Date.now() - started < 130_000) {
     await new Promise((r) => setTimeout(r, 2000));
     res = await fetch(`${origin}/v1/collect/live?job=${encodeURIComponent(body.job_id)}`, {
       cache: "no-store",

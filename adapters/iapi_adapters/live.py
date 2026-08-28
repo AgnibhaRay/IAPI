@@ -162,13 +162,13 @@ def _search_easemytrip(page, cell: Cell, departure: datetime) -> None:
         date,
     )
     try:
-        page.wait_for_url(re.compile(r".*(listing|FlightList).*"), timeout=15000)
+        page.wait_for_url(re.compile(r".*(listing|FlightList).*"), timeout=25000)
     except Exception:
         pass
     try:
         page.wait_for_function(
             """() => (document.body && document.body.innerText.includes('₹')) || false""",
-            timeout=15000,
+            timeout=25000,
         )
     except Exception:
         page.wait_for_timeout(4000)

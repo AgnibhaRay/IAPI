@@ -315,7 +315,7 @@ func collectLiveResult(source, origin, dest, departure, mode string, fallback bo
 		"origin": origin, "dest": dest, "cabin": "ECONOMY", "trip_type": "ONE_WAY",
 		"require_direct": true, "source_code": source,
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	res, err := adapter.Collect(ctx, source, string(cell), departure, mode, fallback)
 	meta := map[string]any{

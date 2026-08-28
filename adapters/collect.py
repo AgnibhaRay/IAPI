@@ -40,7 +40,7 @@ def run(source: str, cell: Cell, departure: str, mode: str, fallback: bool) -> d
         from iapi_adapters.live import fetch_offers
         try:
             dep = datetime.strptime(departure, "%Y-%m-%d")
-            live = fetch_offers(code, cell, dep)
+            live = fetch_offers(code, cell, dep, timeout_s=75)
             offers = live.offers
             warnings.extend(live.warnings)
             if live.http_status:
