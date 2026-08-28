@@ -46,14 +46,18 @@ def run(source: str, cell: Cell, departure: str, mode: str, fallback: bool) -> d
             if live.http_status:
                 http_status = live.http_status
         except Exception as e:
-            err_name = str(e) if str(e) in {"PLAYWRIGHT_MISSING", "SOURCE_BLOCKED", "NO_INVENTORY"} else "SOURCE_ERROR"
+            raw = str(e)
+            err_name = raw if raw in {"PLAYWRIGHT_MISSING", "SOURCE_BLOCKED", "NO_INVENTORY"} else "SOURCE_ERROR"
+            warnings.append(f"{type(e).__name__}:{raw[:240]}")
             if fallback:
                 offers = mod.parse(load_fixture(code))
                 warnings.append(f"FALLBACK_FIXTURE:{err_name}")
                 used = "fixture"
                 err = None
             else:
-                return result_dict(quotes=[], source=code, mode="live", http_status=None, error=err_name)
+                return result_dict(
+                    quotes=[], source=code, mode="live", http_status=None, error=err_name, warnings=warnings
+                )
     else:
         offers = mod.parse(load_fixture(code))
 

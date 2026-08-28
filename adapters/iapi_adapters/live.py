@@ -89,6 +89,8 @@ def fetch_offers(code: str, cell: Cell, departure: datetime, timeout_s: float = 
         low = (text or "").lower()
         if "no flight" in low or "0 flights available" in low:
             raise RuntimeError("NO_INVENTORY")
+        if "502" in low or "access denied" in low or "captcha" in low or "cf-challenge" in low:
+            raise RuntimeError("SOURCE_BLOCKED")
         raise RuntimeError("SOURCE_BLOCKED")
     offers = _apply_ota_fee(code, offers, warnings)
     return LiveFetch(offers=offers, warnings=warnings, http_status=200)
@@ -101,9 +103,6 @@ _CHROMIUM_ARGS = [
     "--disable-extensions",
     "--mute-audio",
     "--no-first-run",
-    "--single-process",
-    "--no-zygote",
-    "--js-flags=--max-old-space-size=128",
 ]
 
 
