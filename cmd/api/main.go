@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 
@@ -25,9 +26,20 @@ func main() {
 	}
 	defer st.Close()
 
+	go pingDB(context.Background(), st)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		defer cancel()
+		db := "ok"
+		code := http.StatusOK
+		if err := st.Ping(ctx); err != nil {
+			log.Print("health db: ", err)
+			db = "down"
+			code = http.StatusServiceUnavailable
+		}
+		writeJSON(w, code, map[string]string{"status": "ok", "db": db})
 	})
 	mux.HandleFunc("GET /v1/methodology", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -172,4 +184,32 @@ func cors(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func pingDB(ctx context.Context, st *store.Store) {
+	d := keepaliveEvery()
+	if d <= 0 {
+		return
+	}
+	t := time.NewTicker(d)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			c, cancel := context.WithTimeout(ctx, 8*time.Second)
+			if err := st.Ping(c); err != nil {
+				log.Print("keepalive db: ", err)
+			}
+			cancel()
+		}
+	}
+}
+
+func keepaliveEvery() time.Duration {
+	if os.Getenv("IAPI_KEEPALIVE") == "0" {
+		return 0
+	}
+	return 4 * time.Minute
 }

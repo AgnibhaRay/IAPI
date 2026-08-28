@@ -1,5 +1,6 @@
 "use client";
 
+import { Heartbeat } from "@/components/Heartbeat";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -24,7 +25,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </p>
             <p className="font-serif text-lg font-semibold">IAPI — India Airfare Price Index</p>
           </div>
-          <p className="text-xs text-slate-300">SIH26056 · augment CPI, do not replace it</p>
+          <Heartbeat />
         </div>
         <nav className="border-t border-white/10 bg-navy-mid">
           <div className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-2 py-1">
