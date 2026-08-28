@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -93,8 +94,28 @@ def fetch_offers(code: str, cell: Cell, departure: datetime, timeout_s: float = 
     return LiveFetch(offers=offers, warnings=warnings, http_status=200)
 
 
+_CHROMIUM_ARGS = [
+    "--no-sandbox",
+    "--disable-dev-shm-usage",
+    "--disable-gpu",
+    "--disable-extensions",
+    "--mute-audio",
+    "--no-first-run",
+    "--single-process",
+    "--no-zygote",
+    "--js-flags=--max-old-space-size=128",
+]
+
+
 def _launch(p):
-    # Render's /dev/shm is tiny; disable extras so Firefox can start at all.
+    prefer = os.environ.get("IAPI_BROWSER", "firefox").strip().lower()
+    if prefer in ("chromium", "chrome"):
+        # Render free is 512MB; Firefox OOMs the whole API. Stay on Chromium.
+        try:
+            return p.chromium.launch(headless=True, args=_CHROMIUM_ARGS), "chromium"
+        except Exception:
+            pass
+        raise RuntimeError("SOURCE_ERROR")
     firefox_prefs = {
         "browser.cache.disk.enable": False,
         "media.autoplay.default": 5,
@@ -105,10 +126,7 @@ def _launch(p):
     except Exception:
         pass
     try:
-        return p.chromium.launch(
-            headless=True,
-            args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
-        ), "chromium"
+        return p.chromium.launch(headless=True, args=_CHROMIUM_ARGS), "chromium"
     except Exception:
         pass
     try:
