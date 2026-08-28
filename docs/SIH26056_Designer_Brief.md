@@ -101,13 +101,14 @@
 
 | Chip | Text |
 |---|---|
-| Python 3.12 | collectors + index engine |
-| Playwright / httpx | source adapters |
-| FastAPI | REST API, OpenAPI |
+| Go | API, jobs, index engine |
+| Python + Playwright | live source adapters only |
 | PostgreSQL | quotes, weights, lineage |
 | Redis | jobs, rate limits |
 | Next.js | officer dashboard |
 | Docker Compose | one-command demo |
+
+**Caption under chips:** Backend and index engine in Go. Live airline/OTA adapters in Python.
 
 No hardware.
 

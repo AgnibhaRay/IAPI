@@ -6,6 +6,19 @@ A CPI-grade index of airline-direct and OTA fares for India. It automates the ai
 
 Official cells follow CPI 2024: **21-day** domestic and **60-day** international booking windows, DGCA-weighted routes, Jevons elementary indices and a Laspeyres national aggregate.
 
+## Tech stack
+
+Go owns the backend. Python is only for live source adapters. The index engine never talks to a website.
+
+| Layer | Choice |
+|---|---|
+| API, jobs, index engine | **Go** (`net/http` or chi, pgx, asynq or Redis workers) |
+| Source adapters | **Python 3.12** + Playwright / httpx (airline, OTA); mock adapter can live in Go |
+| Database | PostgreSQL 16 |
+| Queue / locks | Redis |
+| Dashboard | Next.js (React) |
+| Packaging | Docker Compose |
+
 ## Documents
 
 | File | What it is |
