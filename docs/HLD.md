@@ -3,8 +3,8 @@
 **System:** India Airfare Price Index (IAPI)  
 **Problem:** SIH26056 — Real-time Airfare Price Index for India (airline + OTA fares) to augment CPI  
 **Sponsor:** Ministry of Statistics and Programme Implementation (MoSPI), Price Statistics Division  
-**Version:** 1.0  
-**Date:** 27 August 2026
+**Version:** 1.1  
+**Date:** 28 August 2026
 
 ---
 
@@ -116,7 +116,7 @@ IAPI **does not write into** the official CPI database. It produces a file/API t
 
 ## 6. Logical architecture
 
-Four layers. Each collector is an **adapter** that emits the same quote schema. The index engine never talks to websites.
+Four layers. Each collector is an **adapter** that emits the same quote schema. The **Go** index engine never talks to websites. Live airline/OTA adapters run in **Python** and return canonical JSON; mock collection can stay in Go.
 
 ```mermaid
 flowchart TB
@@ -169,7 +169,7 @@ flowchart TB
 |---|---|
 | **Sample manager** | Locked CPI sample: routes, lead times, days-of-week, cabin, trip type. Versioned. |
 | **Job scheduler** | Cron + on-demand. Enqueues `CollectCell` and `CompileIndex` jobs. |
-| **Source adapters** | One module per airline/OTA/GDS/mock. Isolate HTML/API breakage. |
+| **Source adapters** | One module per airline/OTA/GDS/mock. Isolate HTML/API breakage. Live scrapers in Python; Go calls them. Mock adapter in Go. |
 | **Normaliser** | Map vendor JSON/HTML → canonical quote. Split convenience fee. INR. |
 | **Quality service** | Spec match, completeness, outlier, duplicate, currency, cabin checks. |
 | **Quote store** | Immutable quotes + raw payload hash. Never overwrite; new collection = new row. |
@@ -279,19 +279,25 @@ I_{t} = 100 \times \frac{\sum_r w_r \cdot P_{r,t}}{\sum_r w_r \cdot P_{r,0}}
 
 ## 11. Technology stack (target)
 
+Go owns the API, jobs, and index engine. Python is only for live Playwright/httpx adapters.
+
 | Layer | Choice | Why |
 |---|---|---|
-| Collectors | Python 3.12, Playwright, httpx | Fast adapter writing; SIH-friendly |
-| Queue | Redis + RQ/Celery | Simple scheduled + retry |
-| API | FastAPI | Typed contracts, OpenAPI for judges |
+| API, jobs, index engine | Go 1.23+ (`net/http` or chi, pgx) | Single binary, cheap workers, typed compile path |
+| Live collectors | Python 3.12, Playwright, httpx | Fast adapter writing for messy airline/OTA pages |
+| Mock collector | Go | Demo fixtures without Playwright |
+| Queue | Redis + asynq (or Redis + goroutine workers) | Scheduled collect/compile, retry, rate limits |
 | DB | PostgreSQL 16 | Quotes, weights, indices, audit |
 | Cache | Redis | Job locks, rate limits |
 | Frontend | Next.js (React) | Officer dashboard |
 | Auth | JWT + role claims | `public`, `officer`, `admin` |
+| Migrations | goose | SQL migrations next to Go |
 | Packaging | Docker Compose | One-command demo |
 | Observability | structured JSON logs + job table | Enough for SIH; Prometheus later |
 
-Production-at-MoSPI path (document, do not build now): airline/GDS APIs replace Playwright adapters; same quote schema.
+Contract: Python (or the Go mock) emits a **canonical quote** JSON. Go never parses HTML.
+
+Production-at-MoSPI path (document, do not build now): airline/GDS APIs replace Playwright adapters; same quote schema. Those APIs can be called from Go directly.
 
 ---
 
@@ -302,8 +308,8 @@ flowchart LR
   subgraph Host["Single VM / laptop demo"]
     NG["nginx"]
     WEB["Next.js"]
-    API["FastAPI"]
-    WK["Collector + index workers"]
+    API["Go API"]
+    WK["Go workers + Python adapters"]
     PG["PostgreSQL"]
     RD["Redis"]
   end
@@ -365,7 +371,7 @@ flowchart LR
 
 **Build for SIH**
 
-- Sample manager + mock + 2 live-ish adapters
+- Sample manager + Go mock + 2 live-ish Python adapters
 - Canonical quote schema, quality rules, carry-forward
 - Jevons + Laspeyres engine
 - Officer dashboard, CPI CSV, audit log

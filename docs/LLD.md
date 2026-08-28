@@ -2,10 +2,12 @@
 
 **System:** India Airfare Price Index (IAPI)  
 **Companion:** `docs/HLD.md`  
-**Version:** 1.0  
-**Date:** 27 August 2026
+**Version:** 1.1  
+**Date:** 28 August 2026
 
 This document specifies modules, schemas, APIs, algorithms, jobs, and sequences so the system in the HLD can be implemented.
+
+Go implements the API, workers, normaliser, quality service, and index engine. Python implements live airline/OTA adapters only.
 
 ---
 
@@ -13,17 +15,21 @@ This document specifies modules, schemas, APIs, algorithms, jobs, and sequences 
 
 ```text
 iapi/
-  apps/
-    api/                 # FastAPI
-    worker/              # RQ/Celery: collect + compile
-    web/                 # Next.js dashboard
-  packages/
+  cmd/
+    api/                 # Go HTTP server (chi or net/http)
+    worker/              # Go: collect_all, collect_cell, compile_daily, seed
+  internal/
     sample/              # sample YAML → SampleVersion
-    adapters/            # airline_indigo, ota_mock, gds_amadeus, ...
+    adapter/             # SourceAdapter interface; mock + python bridge
     normaliser/
     quality/
-    index_engine/
-    shared/              # pydantic models, enums
+    index/               # Jevons + Laspeyres
+    store/               # pgx repositories
+    http/                # handlers, JWT, CSV export
+  adapters/              # Python 3.12 — Playwright/httpx live sources only
+    collect.py           # CLI: cell JSON in, CollectResult JSON out
+    indigo/
+    ota_mock/            # optional; prefer Go mock for fixtures
   data/
     fixtures/            # 60–90 days of quotes for demo
     weights/             # dgca_city_pair_passengers.csv
@@ -32,11 +38,13 @@ iapi/
     HLD.md
     LLD.md
     METHODOLOGY.md
+  web/                   # Next.js officer dashboard
   docker-compose.yml
-  alembic/
+  migrations/            # goose SQL
+  go.mod
 ```
 
-Python packages are importable (`iapi.adapters`, `iapi.index_engine`). The API never imports Playwright; only workers do.
+The Go API and index packages must not import Playwright or scrape HTML. `internal/adapter` loads `adapter_key`: `mock` stays in Go; `py:indigo` (etc.) execs `adapters/collect.py` with a 45s timeout and parses stdout JSON.
 
 ---
 
@@ -304,22 +312,29 @@ CREATE TABLE event_calendar (
 
 ## 4. Adapter interface
 
-Every source implements:
+Go owns the interface. Live sources implement it as a Python CLI that prints the same JSON.
 
-```python
-class CollectResult(BaseModel):
-    quotes: list[CanonicalQuote]
-    raw_bytes: bytes
-    http_status: int | None
-    error: str | None
+```go
+type CollectResult struct {
+    Quotes     []CanonicalQuote `json:"quotes"`
+    RawBytes   []byte           `json:"raw_b64"` // or omit; worker stores stdin/stdout separately
+    HTTPStatus *int             `json:"http_status"`
+    Error      *string          `json:"error"` // e.g. NO_INVENTORY — do not panic on empty flights
+}
 
-class SourceAdapter(Protocol):
-    source_code: str
-
-    def collect(self, cell: PricingCell, departure_date: date, collected_at: datetime) -> CollectResult:
-        """Return 0..n quotes. Prefer the lowest all_in_cpi that matches spec.
-        Must not throw for business-empty (no flights); return error='NO_INVENTORY'."""
+type SourceAdapter interface {
+    Collect(ctx context.Context, cell PricingCell, departure time.Time, collectedAt time.Time) (CollectResult, error)
+}
 ```
+
+Python live adapter:
+
+```text
+python adapters/collect.py --source indigo --cell '<json>' --departure 2026-09-18
+# stdout: CollectResult JSON  (quotes already vendor-parsed; Go still runs normaliser + quality)
+```
+
+`sources.adapter_key` examples: `mock`, `py:indigo`, `py:mmt`, `gds:amadeus`.
 
 **Selection rule inside adapter (after parse):**
 
@@ -332,7 +347,7 @@ class SourceAdapter(Protocol):
 **Compile rule (locked):**  
 For an OTA cell, store **one quote per airline** that the OTA returns (top 3 airlines by lowest fare). Elementary Jevons is over airlines on that route. If an adapter can only return the OTA’s single cheapest, Jevons n=1 for that cell; document it.
 
-**Mock adapter:** reads `data/fixtures/quotes.csv` keyed by `(origin, dest, collection_date, lead_days, source_code)`. Used for local and for SIH index charts.
+**Mock adapter:** Go reads `data/fixtures/quotes.csv` keyed by `(origin, dest, collection_date, lead_days, source_code)`. Used for local and for SIH index charts.
 
 **Rate limiter:** token bucket per `source_id` using Redis `INCR` + TTL. Default 0.2 qps. On 429/403, exponential backoff 2^n seconds, max 3 retries, then `SOURCE_ERROR`.
 
@@ -493,7 +508,7 @@ Do not rewrite history in place; publish a new series version.
 
 ### 7.7 Numerical stability
 
-Use `math.fsum` / `numpy.log` mean. Reject relative ≤ 0. Index stored `numeric(12,4)`.
+Use `math` (log-mean of relatives). Reject relative ≤ 0. Index stored `numeric(12,4)`.
 
 ---
 
@@ -549,7 +564,8 @@ Loads CSV → quotes with `triggered_by='seed'`, status ACCEPTED, then `compile_
 
 ## 9. API contracts
 
-Base: `/v1`. Auth: `Authorization: Bearer <jwt>`. CORS locked to dashboard origin.
+Base: `/v1`. Auth: `Authorization: Bearer <jwt>`. CORS locked to dashboard origin.  
+Implemented in **Go** (`cmd/api`). This section is the HTTP contract (OpenAPI can be generated from it later).
 
 ### 9.1 Auth
 
@@ -775,26 +791,26 @@ Feature flags: `ENABLE_LIVE_ADAPTERS=false` in local (mock only).
 
 | Test | Assert |
 |---|---|
-| `test_departure_dow` | 21-day + Tuesday always Tuesday |
-| `test_cpi_excludes_conv_fee` | all_in_cpi + conv_fee = consumer |
-| `test_jevons_two_cells` | prices 100→110 and 100→121 → index 100×sqrt(1.1×1.21) |
-| `test_laspeyres_renorm` | dropped route renormalises weights |
-| `test_carry_forward_cap` | day 8 missing → cell excluded |
-| `test_lineage` | index_point quotes match engine set |
-| `test_idempotent_collect` | second collect_cell same run no duplicate quotes |
-| `test_rbac` | PUBLIC cannot GET /quotes |
+| `TestDepartureDOW` | 21-day + Tuesday always Tuesday |
+| `TestCPIExcludesConvFee` | all_in_cpi + conv_fee = consumer |
+| `TestJevonsTwoCells` | prices 100→110 and 100→121 → index 100×sqrt(1.1×1.21) |
+| `TestLaspeyresRenorm` | dropped route renormalises weights |
+| `TestCarryForwardCap` | day 8 missing → cell excluded |
+| `TestLineage` | index_point quotes match engine set |
+| `TestIdempotentCollect` | second collect_cell same run no duplicate quotes |
+| `TestRBAC` | PUBLIC cannot GET /quotes |
 
 ---
 
 ## 17. Implementation order (build sequence)
 
-1. Schema + Alembic + sample YAML loader  
-2. Mock adapter + seeder + fixture (Diwali included)  
-3. Index engine + unit tests (this is the product)  
-4. FastAPI indices + CSV export  
+1. Schema + goose migrations + sample YAML loader (Go)  
+2. Go mock adapter + seeder + fixture (Diwali included)  
+3. Index engine + `go test` (this is the product)  
+4. Go HTTP `/v1/indices` + CSV export  
 5. Dashboard: national chart + methodology footer  
 6. Quality + REVIEW queue  
-7. One live adapter (optional, demo-only)  
+7. One live Python adapter (optional, demo-only)  
 8. Officer collect-one-cell + lineage drill-down  
 9. PPT: spec, formula, DGCA weights, CPI overlay  
 
@@ -807,7 +823,7 @@ Do not start with a second OTA scraper. A correct index on mock data beats a bro
 | HLD component | LLD location |
 |---|---|
 | Sample manager | `sample_versions`, `sample_cells`, YAML |
-| Source adapters | `SourceAdapter` protocol, `packages/adapters` |
+| Source adapters | `internal/adapter` (Go interface + mock); `adapters/` (Python CLI) |
 | Normaliser | Section 5 |
 | Quality service | Section 6 |
 | Quote store | `quotes`, `raw_payloads` |
