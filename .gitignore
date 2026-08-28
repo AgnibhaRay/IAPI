@@ -4,6 +4,10 @@ __pycache__/
 *.py[cod]
 .env
 .env.*
+!.env.example
 *.log
 .idea/
 .vscode/
+/bin/
+*.exe
+coverage.out

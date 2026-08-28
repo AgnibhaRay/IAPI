@@ -1,0 +1,13 @@
+# Render Blueprint — API only. Set DATABASE_URL in the dashboard (Neon direct or pooled URI).
+# Dashboard: Vercel, root directory `web`, env IAPI_API_ORIGIN=https://<this-service>.onrender.com
+services:
+  - type: web
+    name: iapi-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /v1/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: IAPI_SAMPLE_TAG
+        value: v1.0

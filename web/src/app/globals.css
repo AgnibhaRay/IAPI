@@ -1,0 +1,11 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  @apply bg-paper text-slate antialiased;
+}
+
+.card {
+  @apply rounded-lg border border-line bg-white p-4 shadow-sm;
+}

@@ -1,0 +1,175 @@
+package main
+
+import (
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/AgnibhaRay/IAPI/internal/config"
+	"github.com/AgnibhaRay/IAPI/internal/domain"
+	"github.com/AgnibhaRay/IAPI/internal/store"
+)
+
+func main() {
+	log.SetFlags(0)
+	cfg := config.Load()
+	ctx := context.Background()
+	st, err := store.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		log.Fatalf("db: %v", err)
+	}
+	defer st.Close()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	mux.HandleFunc("GET /v1/methodology", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"name":                    "India Airfare Price Index (IAPI)",
+			"elementary":              "Jevons",
+			"aggregate":               "Laspeyres",
+			"base_date":               domain.FormatDate(cfg.BaseDate),
+			"weight_year":             cfg.WeightYear,
+			"domestic_lead_days":      21,
+			"international_lead_days": 60,
+			"cpi_price":               "all_in_cpi = base + taxes + fuel + airport; excludes OTA convenience fee",
+			"carry_forward_days":      cfg.CarryForwardDays,
+			"sample_tag":              cfg.SampleTag,
+		})
+	})
+	mux.HandleFunc("GET /v1/sample/current", func(w http.ResponseWriter, r *http.Request) {
+		info, err := st.CurrentSample(r.Context(), cfg.SampleTag)
+		if err != nil {
+			httpError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, info)
+	})
+	mux.HandleFunc("GET /v1/indices", func(w http.ResponseWriter, r *http.Request) {
+		code := q(r, "code", domain.CodeDomestic)
+		freq := q(r, "frequency", domain.FreqDaily)
+		from := q(r, "from", "2026-06-01")
+		to := q(r, "to", domain.FormatDate(time.Now().In(domain.IST)))
+		pts, err := st.LatestPoints(r.Context(), code, freq, from, to)
+		if err != nil {
+			httpError(w, err)
+			return
+		}
+		if pts == nil {
+			pts = []store.IndexPoint{}
+		}
+		writeJSON(w, http.StatusOK, store.IndexSeries{
+			Code: code, Frequency: freq, BaseDate: domain.FormatDate(cfg.BaseDate), Points: pts,
+		})
+	})
+	mux.HandleFunc("GET /v1/indices/{code}/contributions", func(w http.ResponseWriter, r *http.Request) {
+		code := r.PathValue("code")
+		date := q(r, "date", "")
+		if date == "" {
+			http.Error(w, `{"error":{"code":"MISSING_DATE"}}`, http.StatusBadRequest)
+			return
+		}
+		rows, err := st.Contributions(r.Context(), code, date)
+		if err != nil {
+			httpError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"code": code, "date": date, "contributions": rows})
+	})
+	mux.HandleFunc("GET /v1/indices/{code}/quotes", func(w http.ResponseWriter, r *http.Request) {
+		code := r.PathValue("code")
+		date := q(r, "date", "")
+		if date == "" {
+			http.Error(w, `{"error":{"code":"MISSING_DATE"}}`, http.StatusBadRequest)
+			return
+		}
+		rows, err := st.Lineage(r.Context(), code, date)
+		if err != nil {
+			httpError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"code": code, "date": date, "quotes": rows})
+	})
+	mux.HandleFunc("GET /v1/quotes", func(w http.ResponseWriter, r *http.Request) {
+		rows, err := st.Quotes(r.Context(), q(r, "origin", ""), q(r, "dest", ""), q(r, "date", ""), q(r, "status", "ACCEPTED"))
+		if err != nil {
+			httpError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"quotes": rows})
+	})
+	mux.HandleFunc("GET /v1/exports/cpi-airfare.csv", func(w http.ResponseWriter, r *http.Request) {
+		month := q(r, "month", "2026-08")
+		pts, _, err := st.CSVMonth(r.Context(), month)
+		if err != nil {
+			httpError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/csv")
+		w.Header().Set("Content-Disposition", `attachment; filename="cpi-airfare-`+month+`.csv"`)
+		cw := csv.NewWriter(w)
+		_ = cw.Write([]string{"item_code", "item_name", "sector", "period", "index", "inflation_mom", "inflation_yoy", "coverage_pct", "quality_flag", "sample_version"})
+		if len(pts) == 0 {
+			cw.Flush()
+			return
+		}
+		// Prefer monthly point if present, else last daily in month
+		p := pts[len(pts)-1]
+		item := "07321"
+		name := "Airfare domestic"
+		mom, yoy := "", ""
+		if p.MomPct != nil {
+			mom = strconv.FormatFloat(*p.MomPct, 'f', 2, 64)
+		}
+		if p.YoyPct != nil {
+			yoy = strconv.FormatFloat(*p.YoyPct, 'f', 2, 64)
+		}
+		_ = cw.Write([]string{item, name, "U", month, fmt.Sprintf("%.4f", p.Value), mom, yoy,
+			fmt.Sprintf("%.1f", p.Coverage), p.Quality, cfg.SampleTag})
+		cw.Flush()
+	})
+
+	h := cors(mux)
+	log.Printf("IAPI API on %s", cfg.ListenAddr)
+	if err := http.ListenAndServe(cfg.ListenAddr, h); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func q(r *http.Request, k, def string) string {
+	if v := r.URL.Query().Get(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func httpError(w http.ResponseWriter, err error) {
+	log.Print(err)
+	writeJSON(w, http.StatusInternalServerError, map[string]any{
+		"error": map[string]string{"code": "INTERNAL", "message": err.Error()},
+	})
+}
+
+func cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

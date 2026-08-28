@@ -1,0 +1,12 @@
+web/node_modules
+web/.next
+.git
+docs
+*.pdf
+.env
+.env.*
+!.env.example
+**/.DS_Store
+coverage.out
+bin/
+*.exe

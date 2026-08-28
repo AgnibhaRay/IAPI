@@ -1,0 +1,27 @@
+version_tag: v1.0
+effective_from: 2026-06-01
+weight_year: 2025
+notes: SIH v1 official cells only (Tuesday). Supplemental lead times omitted.
+official_lead:
+  DOMESTIC: 21
+  INTERNATIONAL: 60
+sources:
+  - { code: indigo, display_name: IndiGo, class: AIRLINE_DIRECT, adapter_key: mock }
+  - { code: airindia, display_name: Air India, class: AIRLINE_DIRECT, adapter_key: mock }
+  - { code: mock_ota, display_name: Mock OTA, class: OTA, adapter_key: mock }
+routes:
+  # Domestic — passengers are directional stand-ins from DGCA-scale city-pair traffic.
+  - { origin: DEL, dest: BOM, market: DOMESTIC, dow: [1], passengers: 1607321 }
+  - { origin: DEL, dest: BLR, market: DOMESTIC, dow: [1], passengers: 1254525 }
+  - { origin: BOM, dest: BLR, market: DOMESTIC, dow: [1], passengers: 964218 }
+  - { origin: DEL, dest: HYD, market: DOMESTIC, dow: [1], passengers: 812846 }
+  - { origin: DEL, dest: CCU, market: DOMESTIC, dow: [1], passengers: 785255 }
+  - { origin: DEL, dest: MAA, market: DOMESTIC, dow: [1], passengers: 620000 }
+  - { origin: BOM, dest: MAA, market: DOMESTIC, dow: [1], passengers: 410000 }
+  - { origin: BLR, dest: HYD, market: DOMESTIC, dow: [1], passengers: 350000 }
+  # International direct
+  - { origin: DEL, dest: DXB, market: INTERNATIONAL, dow: [2], passengers: 800000, direct: true }
+  - { origin: BOM, dest: DXB, market: INTERNATIONAL, dow: [2], passengers: 620000, direct: true }
+  - { origin: DEL, dest: SIN, market: INTERNATIONAL, dow: [2], passengers: 410000, direct: true }
+  - { origin: BOM, dest: LHR, market: INTERNATIONAL, dow: [2], passengers: 360000, direct: true }
+  - { origin: DEL, dest: BKK, market: INTERNATIONAL, dow: [2], passengers: 300000, direct: true }
