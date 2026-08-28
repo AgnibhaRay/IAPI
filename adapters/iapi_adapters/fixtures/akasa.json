@@ -1,0 +1,18 @@
+{
+  "trips": [
+    {
+      "airline": "QP",
+      "flightNumber": "QP-1121",
+      "stops": 0,
+      "cabin": "ECONOMY",
+      "fare": { "base": 3880, "taxes": 590, "fuel": 260, "airport": 120, "brand": "Saver" }
+    },
+    {
+      "airline": "QP",
+      "flightNumber": "QP-1123",
+      "stops": 0,
+      "cabin": "ECONOMY",
+      "fare": { "base": 4210, "taxes": 640, "fuel": 260, "airport": 120, "brand": "All-in" }
+    }
+  ]
+}

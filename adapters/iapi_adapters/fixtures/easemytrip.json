@@ -1,0 +1,53 @@
+{
+  "results": [
+    {
+      "airline": "6E",
+      "flight": "6E-201",
+      "stops": 0,
+      "cabin": "ECONOMY",
+      "base": 4190,
+      "taxes": 640,
+      "fuel": 280,
+      "airport": 120,
+      "convenienceFee": 299,
+      "fareBrand": "Saver"
+    },
+    {
+      "airline": "AI",
+      "flight": "AI-441",
+      "stops": 0,
+      "cabin": "ECONOMY",
+      "base": 4550,
+      "taxes": 730,
+      "fuel": 310,
+      "airport": 120,
+      "convenienceFee": 299,
+      "fareBrand": "Value"
+    },
+    {
+      "airline": "QP",
+      "flight": "QP-1121",
+      "stops": 0,
+      "cabin": "ECONOMY",
+      "base": 4010,
+      "taxes": 610,
+      "fuel": 260,
+      "airport": 120,
+      "convenienceFee": 299,
+      "fareBrand": "Saver"
+    },
+    {
+      "airline": "6E",
+      "flight": "6E-999",
+      "stops": 0,
+      "cabin": "ECONOMY",
+      "base": 2100,
+      "taxes": 200,
+      "fuel": 0,
+      "airport": 0,
+      "convenienceFee": 0,
+      "student": true,
+      "fareBrand": "Student"
+    }
+  ]
+}

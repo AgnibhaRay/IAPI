@@ -39,7 +39,7 @@ func (s *Store) Seed(ctx context.Context, f sample.File, weightYear int) (uuid.U
 		_, err := tx.Exec(ctx, `
 			INSERT INTO sources (id, code, display_name, source_class, adapter_key)
 			VALUES ($1,$2,$3,$4,$5)
-			ON CONFLICT (code) DO UPDATE SET display_name=EXCLUDED.display_name, source_class=EXCLUDED.source_class
+			ON CONFLICT (code) DO UPDATE SET display_name=EXCLUDED.display_name, source_class=EXCLUDED.source_class, adapter_key=EXCLUDED.adapter_key
 			RETURNING id`, id, src.Code, src.DisplayName, src.Class, src.AdapterKey)
 		if err != nil {
 			return uuid.Nil, fmt.Errorf("source %s: %w", src.Code, err)

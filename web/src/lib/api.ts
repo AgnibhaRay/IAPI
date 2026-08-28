@@ -28,6 +28,7 @@ export type Methodology = {
   cpi_price: string;
   carry_forward_days: number;
   sample_tag: string;
+  collectors?: string;
 };
 
 export type SampleInfo = {
@@ -106,5 +107,95 @@ export function csvExportHref(month: string) {
   return `${API_BASE}/v1/exports/cpi-airfare.csv?month=${month}`;
 }
 
-export const METHOD_FOOTER =
-  "Jevons elementary, Laspeyres aggregate, DGCA 2025 weights, base 2026-06-01 = 100, CPI price excludes OTA convenience fee.";
+export type LiveQuote = {
+  airline_iata: string;
+  flight_key?: string | null;
+  is_direct: boolean;
+  currency: string;
+  base_fare: number;
+  taxes: number;
+  fuel_surcharge: number;
+  airport_fees: number;
+  conv_fee: number;
+  all_in_cpi: number;
+  all_in_consumer: number;
+  fare_brand?: string | null;
+  warnings?: string[];
+};
+
+export type LiveCollect = {
+  status?: string;
+  job_id?: string;
+  cell: { origin: string; dest: string; source: string; cabin: string; require_direct: boolean };
+  departure: string;
+  source: string;
+  mode: string;
+  quotes: LiveQuote[];
+  http_status?: number | null;
+  error?: string | { code?: string; message?: string } | null;
+  warnings?: string[];
+  note?: string;
+  hint?: string;
+};
+
+function collectLiveOrigin() {
+  if (typeof window !== "undefined") {
+    const h = window.location.hostname;
+    if (h === "localhost" || h === "127.0.0.1") {
+      return "http://127.0.0.1:8088";
+    }
+  }
+  const direct = process.env.NEXT_PUBLIC_COLLECT_ORIGIN;
+  if (direct && direct.startsWith("http")) {
+    return direct.replace(/\/$/, "");
+  }
+  return API_BASE;
+}
+
+export async function fetchLiveCollect(params: {
+  source: string;
+  origin: string;
+  dest: string;
+  mode: "live" | "fixture";
+  fallback?: boolean;
+  departure?: string;
+}): Promise<LiveCollect> {
+  const q = new URLSearchParams({
+    source: params.source,
+    origin: params.origin,
+    dest: params.dest,
+    mode: params.mode,
+  });
+  if (params.fallback) q.set("fallback", "1");
+  if (params.departure) q.set("departure", params.departure);
+  const origin = collectLiveOrigin();
+  let res = await fetch(`${origin}/v1/collect/live?${q.toString()}`, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(params.mode === "live" ? 20_000 : 20_000),
+  });
+  let body = (await res.json()) as LiveCollect;
+  const started = Date.now();
+  while (body.status === "RUNNING" && body.job_id && Date.now() - started < 70_000) {
+    await new Promise((r) => setTimeout(r, 2000));
+    res = await fetch(`${origin}/v1/collect/live?job=${encodeURIComponent(body.job_id)}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    });
+    body = (await res.json()) as LiveCollect;
+  }
+  if (body.status === "RUNNING") {
+    const err = new Error("live collect timed out") as Error & { payload?: LiveCollect };
+    err.payload = body;
+    throw err;
+  }
+  if (!res.ok && body.status !== "RUNNING") {
+    const msg =
+      typeof body.error === "object" && body.error?.message
+        ? body.error.message
+        : `${res.status} ${res.statusText}`;
+    const err = new Error(msg) as Error & { payload?: LiveCollect };
+    err.payload = body;
+    throw err;
+  }
+  return body;
+}

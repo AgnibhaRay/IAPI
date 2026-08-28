@@ -73,8 +73,11 @@ export default function QuotesPage() {
       {loading ? <Banner kind="info">Loading quotes…</Banner> : null}
       <p className="mb-2 text-sm text-muted">
         CPI price is all_in_cpi. OTA convenience fee is stored separately and must not enter the
-        index. v1 quotes are fixture-generated; the REVIEW queue stays empty until live adapters
-        exist.
+        index. Fixture quotes power the compiled series;{" "}
+        <a className="text-teal underline" href="/live">
+          live collect
+        </a>{" "}
+        is a separate prototype adapter and is not on the compile path.
       </p>
       <div className="card overflow-x-auto p-0">
         <table className="w-full text-left text-sm">

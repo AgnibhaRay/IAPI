@@ -1,0 +1,28 @@
+{
+  "list": [
+    {
+      "al": "6E",
+      "fl": "6E-207",
+      "st": 0,
+      "cabin": "ECONOMY",
+      "pr": { "base": 4150, "taxes": 635, "fuel": 280, "airport": 120, "convenienceFee": 249 },
+      "fb": "Saver"
+    },
+    {
+      "al": "QP",
+      "fl": "QP-1121",
+      "st": 0,
+      "cabin": "ECONOMY",
+      "pr": { "base": 3960, "taxes": 600, "fuel": 260, "airport": 120, "convenienceFee": 249 },
+      "fb": "Saver"
+    },
+    {
+      "al": "AI",
+      "fl": "AI-865",
+      "st": 0,
+      "cabin": "ECONOMY",
+      "pr": { "base": 4700, "taxes": 750, "fuel": 310, "airport": 120, "convenienceFee": 249 },
+      "fb": "Value"
+    }
+  ]
+}

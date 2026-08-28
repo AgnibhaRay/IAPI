@@ -1,14 +1,17 @@
 version_tag: v1.0
 effective_from: 2026-06-01
 weight_year: 2025
-notes: SIH v1 official cells only (Tuesday). Supplemental lead times omitted.
+notes: SIH v1 official cells (Tuesday). Three airline-direct + three OTA sources. Supplemental lead times omitted.
 official_lead:
   DOMESTIC: 21
   INTERNATIONAL: 60
 sources:
-  - { code: indigo, display_name: IndiGo, class: AIRLINE_DIRECT, adapter_key: mock }
-  - { code: airindia, display_name: Air India, class: AIRLINE_DIRECT, adapter_key: mock }
-  - { code: mock_ota, display_name: Mock OTA, class: OTA, adapter_key: mock }
+  - { code: indigo, display_name: IndiGo, class: AIRLINE_DIRECT, adapter_key: py:indigo }
+  - { code: airindia, display_name: Air India, class: AIRLINE_DIRECT, adapter_key: py:airindia }
+  - { code: akasa, display_name: Akasa Air, class: AIRLINE_DIRECT, adapter_key: py:akasa }
+  - { code: easemytrip, display_name: EaseMyTrip, class: OTA, adapter_key: py:easemytrip }
+  - { code: makemytrip, display_name: MakeMyTrip, class: OTA, adapter_key: py:makemytrip }
+  - { code: cleartrip, display_name: Cleartrip, class: OTA, adapter_key: py:cleartrip }
 routes:
   # Domestic — passengers are directional stand-ins from DGCA-scale city-pair traffic.
   - { origin: DEL, dest: BOM, market: DOMESTIC, dow: [1], passengers: 1607321 }

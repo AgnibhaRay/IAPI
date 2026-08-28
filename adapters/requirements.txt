@@ -1,0 +1,2 @@
+# Fixture mode is stdlib-only. Live mode needs Playwright + a browser.
+playwright==1.62.0

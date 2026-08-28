@@ -1,0 +1,25 @@
+{
+  "sft": [
+    {
+      "airline": "6E",
+      "flightNo": "6E-211",
+      "stops": 0,
+      "cabin": "ECONOMY",
+      "fare": { "base": 4280, "taxes": 660, "yq": 280, "airport": 120, "convenienceFee": 349, "brand": "Regular" }
+    },
+    {
+      "airline": "AI",
+      "flightNo": "AI-441",
+      "stops": 0,
+      "cabin": "ECONOMY",
+      "fare": { "base": 4620, "taxes": 740, "yq": 310, "airport": 120, "convenienceFee": 349, "brand": "Value" }
+    },
+    {
+      "airline": "SG",
+      "flightNo": "SG-8701",
+      "stops": 1,
+      "cabin": "ECONOMY",
+      "fare": { "base": 3700, "taxes": 580, "yq": 250, "airport": 120, "convenienceFee": 349, "brand": "SpiceSaver" }
+    }
+  ]
+}

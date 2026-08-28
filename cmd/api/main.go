@@ -9,11 +9,15 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
+	"github.com/AgnibhaRay/IAPI/internal/adapter"
 	"github.com/AgnibhaRay/IAPI/internal/config"
 	"github.com/AgnibhaRay/IAPI/internal/domain"
 	"github.com/AgnibhaRay/IAPI/internal/store"
+	"github.com/google/uuid"
 )
 
 func main() {
@@ -39,7 +43,7 @@ func main() {
 			db = "down"
 			code = http.StatusServiceUnavailable
 		}
-		writeJSON(w, code, map[string]string{"status": "ok", "db": db})
+		writeJSON(w, code, map[string]any{"status": "ok", "db": db, "collectors": collectorsReady()})
 	})
 	mux.HandleFunc("GET /v1/methodology", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -53,6 +57,7 @@ func main() {
 			"cpi_price":               "all_in_cpi = base + taxes + fuel + airport; excludes OTA convenience fee",
 			"carry_forward_days":      cfg.CarryForwardDays,
 			"sample_tag":              cfg.SampleTag,
+			"collectors":              "Python Playwright adapters emit CanonicalQuote JSON; the Go index engine never parses HTML",
 		})
 	})
 	mux.HandleFunc("GET /v1/sample/current", func(w http.ResponseWriter, r *http.Request) {
@@ -146,6 +151,8 @@ func main() {
 			fmt.Sprintf("%.1f", p.Coverage), p.Quality, cfg.SampleTag})
 		cw.Flush()
 	})
+	mux.HandleFunc("GET /v1/collect/live", handleCollectLive)
+	mux.HandleFunc("POST /v1/collect/live", handleCollectLive)
 
 	h := cors(mux)
 	log.Printf("IAPI API on %s", cfg.ListenAddr)
@@ -212,4 +219,120 @@ func keepaliveEvery() time.Duration {
 		return 0
 	}
 	return 4 * time.Minute
+}
+
+var (
+	liveMu   sync.Mutex
+	liveLast time.Time
+	liveJobs sync.Map
+)
+
+func collectorsReady() string {
+	if adapter.Ready() {
+		return "python"
+	}
+	return "missing"
+}
+
+func handleCollectLive(w http.ResponseWriter, r *http.Request) {
+	if id := q(r, "job", ""); id != "" {
+		v, ok := liveJobs.Load(id)
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "JOB_NOT_FOUND"}})
+			return
+		}
+		job := v.(liveJob)
+		if job.Status == "RUNNING" {
+			writeJSON(w, http.StatusAccepted, map[string]any{"status": "RUNNING", "job_id": id})
+			return
+		}
+		writeJSON(w, job.Code, job.Body)
+		return
+	}
+
+	source := strings.ToLower(q(r, "source", "easemytrip"))
+	origin := strings.ToUpper(q(r, "origin", "DEL"))
+	dest := strings.ToUpper(q(r, "dest", "BOM"))
+	mode := q(r, "mode", "live")
+	if mode != "live" && mode != "fixture" {
+		mode = "live"
+	}
+	fallback := r.URL.Query().Get("fallback") == "1" || r.URL.Query().Get("fallback") == "true"
+	departure := q(r, "departure", "")
+	if departure == "" {
+		now := time.Now().In(domain.IST)
+		departure = domain.FormatDate(domain.DepartureDate(now, 21, 1))
+	}
+	if len(origin) != 3 || len(dest) != 3 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "BAD_CELL"}})
+		return
+	}
+
+	if mode == "live" {
+		liveMu.Lock()
+		wait := 8*time.Second - time.Since(liveLast)
+		if !liveLast.IsZero() && wait > 0 {
+			liveMu.Unlock()
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{
+				"error": map[string]string{"code": "RATE_LIMIT", "message": "live collect is rate-limited"},
+			})
+			return
+		}
+		liveLast = time.Now()
+		liveMu.Unlock()
+	}
+
+	if mode == "live" && os.Getenv("IAPI_LIVE_ASYNC") == "1" {
+		id := uuid.NewString()
+		liveJobs.Store(id, liveJob{Status: "RUNNING", Code: http.StatusAccepted})
+		go runLiveJob(id, source, origin, dest, departure, fallback)
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"status": "RUNNING", "job_id": id, "mode": "live",
+			"cell": map[string]string{"origin": origin, "dest": dest, "source": source, "departure": departure},
+		})
+		return
+	}
+
+	code, body := collectLiveResult(source, origin, dest, departure, mode, fallback)
+	writeJSON(w, code, body)
+}
+
+type liveJob struct {
+	Status string
+	Code   int
+	Body   map[string]any
+}
+
+func runLiveJob(id, source, origin, dest, departure string, fallback bool) {
+	code, body := collectLiveResult(source, origin, dest, departure, "live", fallback)
+	body["status"] = "DONE"
+	body["job_id"] = id
+	liveJobs.Store(id, liveJob{Status: "DONE", Code: code, Body: body})
+}
+
+func collectLiveResult(source, origin, dest, departure, mode string, fallback bool) (int, map[string]any) {
+	cell, _ := json.Marshal(map[string]any{
+		"origin": origin, "dest": dest, "cabin": "ECONOMY", "trip_type": "ONE_WAY",
+		"require_direct": true, "source_code": source,
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
+	defer cancel()
+	res, err := adapter.Collect(ctx, source, string(cell), departure, mode, fallback)
+	meta := map[string]any{
+		"cell":      map[string]any{"origin": origin, "dest": dest, "source": source, "cabin": "ECONOMY", "require_direct": true},
+		"departure": departure,
+		"note":      "CPI price = base + taxes + fuel + airport. OTA convenience fee is stored separately.",
+	}
+	if err != nil {
+		meta["error"] = map[string]string{"code": "COLLECTOR_UNAVAILABLE", "message": err.Error()}
+		meta["hint"] = "Live collect needs python3 + Playwright on the API host."
+		return http.StatusServiceUnavailable, meta
+	}
+	meta["source"] = res.Source
+	meta["mode"] = res.Mode
+	meta["quotes"] = res.Quotes
+	meta["http_status"] = res.HTTPStatus
+	meta["error"] = res.Error
+	meta["warnings"] = res.Warnings
+	return http.StatusOK, meta
 }

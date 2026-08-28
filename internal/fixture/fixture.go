@@ -25,8 +25,14 @@ func Price(origin, dest, sourceCode string, day time.Time) (base, taxes, fuel, a
 	switch sourceCode {
 	case "airindia":
 		factor = 1.08
-	case "mock_ota":
+	case "akasa":
+		factor = 0.95
+	case "easemytrip":
 		conv = 299
+	case "makemytrip":
+		conv = 349
+	case "cleartrip":
+		conv = 249
 	}
 	start, _ := domain.ParseDate("2026-06-01")
 	n := domain.DaysBetween(start, day)
@@ -66,8 +72,8 @@ func AirlineIATA(sourceCode string) string {
 	switch sourceCode {
 	case "airindia":
 		return "AI"
-	case "mock_ota":
-		return "6E"
+	case "akasa":
+		return "QP"
 	default:
 		return "6E"
 	}

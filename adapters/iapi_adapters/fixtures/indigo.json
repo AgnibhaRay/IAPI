@@ -1,0 +1,27 @@
+{
+  "flights": [
+    {
+      "airline": "6E",
+      "flightNumber": "6E-201",
+      "stops": 0,
+      "cabin": "ECONOMY",
+      "fare": { "base": 4120, "taxes": 630, "fuel": 280, "airport": 120, "brand": "Saver" },
+      "refundable": false
+    },
+    {
+      "airline": "6E",
+      "flightNumber": "6E-203",
+      "stops": 0,
+      "cabin": "ECONOMY",
+      "fare": { "base": 4680, "taxes": 710, "fuel": 280, "airport": 120, "brand": "Flexi" },
+      "refundable": true
+    },
+    {
+      "airline": "6E",
+      "flightNumber": "6E-205",
+      "stops": 1,
+      "cabin": "ECONOMY",
+      "fare": { "base": 3900, "taxes": 600, "fuel": 280, "airport": 120, "brand": "Saver" }
+    }
+  ]
+}

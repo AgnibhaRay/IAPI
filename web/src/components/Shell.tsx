@@ -10,6 +10,7 @@ const NAV = [
   { href: "/routes", label: "Routes" },
   { href: "/spread", label: "Airline vs OTA" },
   { href: "/quotes", label: "Quotes" },
+  { href: "/live", label: "Live collect" },
   { href: "/sample", label: "Sample" },
 ];
 

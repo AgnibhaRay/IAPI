@@ -1,0 +1,19 @@
+{
+  "itineraries": [
+    {
+      "carrier": "AI",
+      "flightNumber": "AI-441",
+      "stops": 0,
+      "cabin": "ECONOMY",
+      "price": { "base": 4480, "taxes": 720, "yq": 310, "airport": 120, "brand": "Value" },
+      "refundable": false
+    },
+    {
+      "carrier": "AI",
+      "flightNumber": "AI-865",
+      "stops": 0,
+      "cabin": "BUSINESS",
+      "price": { "base": 18200, "taxes": 2100, "yq": 400, "airport": 120, "brand": "Business" }
+    }
+  ]
+}

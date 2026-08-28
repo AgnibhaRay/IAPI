@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
 	"os"
 	"time"
 
+	"github.com/AgnibhaRay/IAPI/internal/adapter"
 	"github.com/AgnibhaRay/IAPI/internal/config"
 	"github.com/AgnibhaRay/IAPI/internal/domain"
 	"github.com/AgnibhaRay/IAPI/internal/fixture"
@@ -19,10 +21,16 @@ import (
 func main() {
 	log.SetFlags(0)
 	if len(os.Args) < 2 {
-		fmt.Fprintf(os.Stderr, "usage: worker <migrate|seed|compile|all> [--reset]\n")
+		fmt.Fprintf(os.Stderr, "usage: worker <migrate|seed|compile|all|collect> [...]\n")
 		os.Exit(2)
 	}
 	cmd := os.Args[1]
+	if cmd == "collect" {
+		if err := runCollect(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	reset := fs.Bool("reset", false, "truncate transactional tables before seed")
 	_ = fs.Parse(os.Args[2:])
@@ -128,5 +136,33 @@ func runCompile(ctx context.Context, st *store.Store, cfg config.Config) error {
 		return err
 	}
 	log.Printf("compile done (%d days)", n)
+	return nil
+}
+
+func runCollect(args []string) error {
+	fs := flag.NewFlagSet("collect", flag.ExitOnError)
+	source := fs.String("source", "", "indigo | airindia | akasa | easemytrip | makemytrip | cleartrip")
+	cell := fs.String("cell", "", "PricingCell JSON")
+	departure := fs.String("departure", "", "YYYY-MM-DD")
+	mode := fs.String("mode", "fixture", "fixture | live")
+	fallback := fs.Bool("fallback-fixture", false, "on live failure, parse the golden fixture")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *source == "" || *cell == "" || *departure == "" {
+		return fmt.Errorf("required: --source --cell --departure")
+	}
+	res, err := adapter.CollectTimeout(*source, *cell, *departure, *mode, *fallback)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(res); err != nil {
+		return err
+	}
+	if res.Error != nil && len(res.Quotes) == 0 {
+		os.Exit(1)
+	}
 	return nil
 }

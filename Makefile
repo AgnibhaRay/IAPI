@@ -1,7 +1,17 @@
-.PHONY: test up down seed api web tidy
+.PHONY: test up down seed api web tidy adapters collect-demo live-demo
 
 test:
 	go test ./...
+	$(MAKE) adapters
+
+adapters:
+	cd adapters && python3 -m unittest discover -s tests -v
+
+collect-demo:
+	go run ./cmd/worker collect --source indigo --cell '{"origin":"DEL","dest":"BOM","cabin":"ECONOMY","trip_type":"ONE_WAY"}' --departure 2026-11-24 --mode fixture
+
+live-demo:
+	python3 adapters/collect.py --source easemytrip --cell '{"origin":"DEL","dest":"BOM","cabin":"ECONOMY","trip_type":"ONE_WAY","require_direct":true}' --departure 2026-09-22 --mode live
 
 tidy:
 	go mod tidy

@@ -11,3 +11,5 @@ services:
         sync: false
       - key: IAPI_SAMPLE_TAG
         value: v1.0
+      - key: IAPI_LIVE_ASYNC
+        value: "1"

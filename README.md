@@ -13,7 +13,7 @@ Go owns the backend. Python is only for live source adapters. The index engine n
 | Layer | Choice |
 |---|---|
 | API, jobs, index engine | **Go** (`net/http` or chi, pgx, asynq or Redis workers) |
-| Source adapters | **Python 3.12** + Playwright / httpx (airline, OTA); mock adapter can live in Go |
+| Source adapters | **Python 3.12** (`adapters/`) — IndiGo, Air India, Akasa, EaseMyTrip, MakeMyTrip, Cleartrip. Fixture mode is stdlib-only; Playwright is optional for `--mode live`. |
 | Database | PostgreSQL 16 |
 | Queue / locks | Redis |
 | Dashboard | Next.js (React) |
@@ -42,9 +42,16 @@ With Neon (`.env` with `DATABASE_URL`):
 
 ```bash
 go test ./...
-go run ./cmd/worker all --reset   # migrate + mock quotes + compile
+python3 -m unittest discover -s adapters/tests -t adapters
+go run ./cmd/worker all --reset   # migrate + fixture quotes + compile
 go run ./cmd/api                  # http://127.0.0.1:8088
 cd web && npm run dev -- -p 3000 # dashboard http://127.0.0.1:3000
+```
+
+Collect one locked cell (no database; stdout is canonical JSON):
+
+```bash
+go run ./cmd/worker collect --source indigo --cell '{"origin":"DEL","dest":"BOM","cabin":"ECONOMY"}' --departure 2026-11-24 --mode fixture
 ```
 
 Or Compose Postgres on **5434** (`docker compose up -d`) if you are not using Neon.
@@ -54,8 +61,10 @@ The dashboard proxies `/backend/*` to the Go API (`IAPI_API_ORIGIN`, default `ht
 ## Deploy (Vercel + Render + Neon)
 
 1. **Neon** — create a project, copy the connection URI into `.env` as `DATABASE_URL` (gitignored). Seed once: `go run ./cmd/worker all --reset`.
-2. **Render** — New Web Service from this repo, Docker runtime (`Dockerfile`). Health check `/v1/health`. Set `DATABASE_URL` to the same Neon URI. The process listens on Render’s `PORT`.
-3. **Vercel** — import the repo, **Root Directory** `web`. Set `IAPI_API_ORIGIN` to the Render URL (no trailing slash), e.g. `https://iapi-api.onrender.com`. Redeploy after that env is set so the `/backend` rewrite is baked in.
+2. **Render** — New Web Service from this repo, Docker runtime (`Dockerfile`). Health check `/v1/health`. Set `DATABASE_URL` to the same Neon URI. The image includes Python + Playwright so `GET /v1/collect/live` can run. Set `IAPI_LIVE_ASYNC=1` (Blueprint does this) so live collect returns immediately and the dashboard polls — Render’s HTTP window is too short for a 25s browser collect.
+3. **Vercel** — import the repo, **Root Directory** `web`. Set `IAPI_API_ORIGIN` to the Render URL (no trailing slash), e.g. `https://iapi-api.onrender.com`. Redeploy after that env is set so the `/backend` rewrite and live-collect origin are baked in.
+
+The dashboard **Live collect** tab talks to the API. Fixture replay does not need a browser. Live EaseMyTrip needs Playwright on the API host.
 
 Free Render and Neon both sleep when idle; open the site a minute before a demo.
 
@@ -69,11 +78,11 @@ Useful API checks:
 - `GET /v1/indices?code=AAPI-M&frequency=MONTHLY&from=2026-06-01&to=2026-11-01`
 - `GET /v1/exports/cpi-airfare.csv?month=2026-11`
 
-v1 uses a **Go mock fixture** (June–November 2026, Diwali spike in early November). Live Python adapters and officer login are not wired yet.
+v1 uses a **Go mock fixture** for the compiled index (June–November 2026, Diwali spike in early November). Python adapters serve `GET /v1/collect/live` (EaseMyTrip live, six sources in fixture mode). Live collect is **not** on the `worker all` compile path, so a blocked website cannot kill the demo. Officer login is not wired yet.
 
 ## Status
 
-v1: schema, mock seed, index engine, HTTP API, Next.js dashboard. Not yet: officer REVIEW workflow, live scrapers, JWT.
+v1: schema, fixture seed, index engine, HTTP API, Next.js dashboard, six Python source adapters, live EaseMyTrip collect. Not yet: officer REVIEW workflow, JWT.
 
 ## Licence / use
 

@@ -10,3 +10,17 @@ docs
 coverage.out
 bin/
 *.exe
+**/__pycache__/
+**/*.pyc
+.venv/
+web/.next
+.git
+docs
+*.pdf
+.env
+.env.*
+!.env.example
+**/.DS_Store
+coverage.out
+bin/
+*.exe
