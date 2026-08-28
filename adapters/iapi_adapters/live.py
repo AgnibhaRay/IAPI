@@ -94,14 +94,20 @@ def fetch_offers(code: str, cell: Cell, departure: datetime, timeout_s: float = 
 
 
 def _launch(p):
+    # Render's /dev/shm is tiny; disable extras so Firefox can start at all.
+    firefox_prefs = {
+        "browser.cache.disk.enable": False,
+        "media.autoplay.default": 5,
+        "gfx.webrender.all": False,
+    }
     try:
-        return p.firefox.launch(headless=True), "firefox"
+        return p.firefox.launch(headless=True, firefox_user_prefs=firefox_prefs), "firefox"
     except Exception:
         pass
     try:
         return p.chromium.launch(
             headless=True,
-            args=["--no-sandbox", "--disable-dev-shm-usage"],
+            args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
         ), "chromium"
     except Exception:
         pass

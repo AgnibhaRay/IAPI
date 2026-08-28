@@ -1,24 +1,23 @@
-FROM golang:1.26-bookworm AS build
+FROM golang:1.26-alpine AS build
 WORKDIR /src
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+RUN apk add --no-cache git ca-certificates
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -o /out/api ./cmd/api
 RUN CGO_ENABLED=0 GOOS=linux go build -o /out/worker ./cmd/worker
 
-# Python + Playwright so /v1/collect/live can run on Render.
-FROM python:3.12-bookworm
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata \
-    && rm -rf /var/lib/apt/lists/*
+# Browsers are already in this image. Do not pip-install Playwright or run
+# `playwright install --with-deps` on Render — that step is too heavy for the
+# free builder, and golang:1.26-bookworm is not the image that already works.
+FROM mcr.microsoft.com/playwright/python:v1.62.0-jammy
+USER root
 WORKDIR /app
 COPY --from=build /out/api /out/worker ./
 COPY migrations ./migrations
 COPY data ./data
 COPY adapters ./adapters
-RUN pip install --no-cache-dir -r adapters/requirements.txt \
-    && python -m playwright install --with-deps firefox chromium
+RUN chmod +x /app/api /app/worker && chown -R pwuser:pwuser /app
 ENV IAPI_MIGRATIONS=/app/migrations
 ENV IAPI_SAMPLE_PATH=/app/data/sample/sample_v1.yaml
 ENV IAPI_ADAPTERS=/app/adapters
@@ -26,5 +25,7 @@ ENV IAPI_PYTHON=python3
 ENV IAPI_LIVE_ASYNC=1
 ENV PYTHONUNBUFFERED=1
 ENV TZ=Asia/Kolkata
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 EXPOSE 8088
+USER pwuser
 CMD ["./api"]
