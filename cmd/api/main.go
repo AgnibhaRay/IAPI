@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/AgnibhaRay/IAPI/internal/adapter"
@@ -225,6 +226,7 @@ var (
 	liveMu   sync.Mutex
 	liveLast time.Time
 	liveJobs sync.Map
+	liveBusy atomic.Bool
 )
 
 func collectorsReady() string {
@@ -236,9 +238,13 @@ func collectorsReady() string {
 
 func handleCollectLive(w http.ResponseWriter, r *http.Request) {
 	if id := q(r, "job", ""); id != "" {
+		if len(id) > 64 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "BAD_JOB"}})
+			return
+		}
 		v, ok := liveJobs.Load(id)
 		if !ok {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "JOB_NOT_FOUND"}})
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]string{"code": "JOB_NOT_FOUND"}, "status": "EXPIRED"})
 			return
 		}
 		job := v.(liveJob)
@@ -257,27 +263,51 @@ func handleCollectLive(w http.ResponseWriter, r *http.Request) {
 	if mode != "live" && mode != "fixture" {
 		mode = "live"
 	}
-	fallback := r.URL.Query().Get("fallback") == "1" || r.URL.Query().Get("fallback") == "true"
+	if !adapter.Known(source) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "UNKNOWN_SOURCE"}})
+		return
+	}
+	fallback := true
+	if v := r.URL.Query().Get("fallback"); v == "0" || v == "false" {
+		fallback = false
+	}
+	if mode != "live" {
+		fallback = false
+	}
 	departure := q(r, "departure", "")
 	if departure == "" {
 		now := time.Now().In(domain.IST)
 		departure = domain.FormatDate(domain.DepartureDate(now, 21, 1))
 	}
-	if len(origin) != 3 || len(dest) != 3 {
+	if !isIATA(origin) || !isIATA(dest) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "BAD_CELL"}})
+		return
+	}
+	if len(departure) != 10 || departure[4] != '-' || departure[7] != '-' {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "BAD_DEPARTURE"}})
 		return
 	}
 
 	if mode == "live" {
 		liveMu.Lock()
 		wait := 8*time.Second - time.Since(liveLast)
-		if !liveLast.IsZero() && wait > 0 {
-			liveMu.Unlock()
+		limited := !liveLast.IsZero() && wait > 0
+		liveMu.Unlock()
+		if limited {
 			writeJSON(w, http.StatusTooManyRequests, map[string]any{
 				"error": map[string]string{"code": "RATE_LIMIT", "message": "live collect is rate-limited"},
 			})
 			return
 		}
+	}
+	if !liveBusy.CompareAndSwap(false, true) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{
+			"error": map[string]string{"code": "LIVE_BUSY", "message": "a collect is already running"},
+		})
+		return
+	}
+	if mode == "live" {
+		liveMu.Lock()
 		liveLast = time.Now()
 		liveMu.Unlock()
 	}
@@ -285,7 +315,10 @@ func handleCollectLive(w http.ResponseWriter, r *http.Request) {
 	if mode == "live" && os.Getenv("IAPI_LIVE_ASYNC") == "1" {
 		id := uuid.NewString()
 		liveJobs.Store(id, liveJob{Status: "RUNNING", Code: http.StatusAccepted})
-		go runLiveJob(id, source, origin, dest, departure, fallback)
+		go func() {
+			defer liveBusy.Store(false)
+			runLiveJob(id, source, origin, dest, departure, fallback)
+		}()
 		writeJSON(w, http.StatusAccepted, map[string]any{
 			"status": "RUNNING", "job_id": id, "mode": "live",
 			"cell": map[string]string{"origin": origin, "dest": dest, "source": source, "departure": departure},
@@ -293,6 +326,7 @@ func handleCollectLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	defer liveBusy.Store(false)
 	code, body := collectLiveResult(source, origin, dest, departure, mode, fallback)
 	writeJSON(w, code, body)
 }
@@ -308,6 +342,7 @@ func runLiveJob(id, source, origin, dest, departure string, fallback bool) {
 	body["status"] = "DONE"
 	body["job_id"] = id
 	liveJobs.Store(id, liveJob{Status: "DONE", Code: code, Body: body})
+	time.AfterFunc(3*time.Minute, func() { liveJobs.Delete(id) })
 }
 
 func collectLiveResult(source, origin, dest, departure, mode string, fallback bool) (int, map[string]any) {
@@ -315,7 +350,7 @@ func collectLiveResult(source, origin, dest, departure, mode string, fallback bo
 		"origin": origin, "dest": dest, "cabin": "ECONOMY", "trip_type": "ONE_WAY",
 		"require_direct": true, "source_code": source,
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	res, err := adapter.Collect(ctx, source, string(cell), departure, mode, fallback)
 	meta := map[string]any{
@@ -324,15 +359,47 @@ func collectLiveResult(source, origin, dest, departure, mode string, fallback bo
 		"note":      "CPI price = base + taxes + fuel + airport. OTA convenience fee is stored separately.",
 	}
 	if err != nil {
-		meta["error"] = map[string]string{"code": "COLLECTOR_UNAVAILABLE", "message": err.Error()}
-		meta["hint"] = "Live collect needs python3 + Playwright on the API host."
+		meta["error"] = map[string]string{"code": "COLLECTOR_UNAVAILABLE", "message": publicCollectErr(err)}
+		meta["quotes"] = []any{}
+		meta["hint"] = "Replay fixture if the live source is blocked or the host is out of RAM."
 		return http.StatusServiceUnavailable, meta
+	}
+	quotes := res.Quotes
+	if quotes == nil {
+		quotes = []adapter.Quote{}
 	}
 	meta["source"] = res.Source
 	meta["mode"] = res.Mode
-	meta["quotes"] = res.Quotes
+	meta["quotes"] = quotes
 	meta["http_status"] = res.HTTPStatus
 	meta["error"] = res.Error
 	meta["warnings"] = res.Warnings
 	return http.StatusOK, meta
+}
+
+func isIATA(s string) bool {
+	if len(s) != 3 {
+		return false
+	}
+	for i := 0; i < 3; i++ {
+		c := s[i]
+		if c < 'A' || c > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+func publicCollectErr(err error) string {
+	s := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(s, "unknown source"):
+		return "unknown source"
+	case strings.Contains(s, "adapter json"):
+		return "collector returned invalid JSON"
+	case strings.Contains(s, "killed"), strings.Contains(s, "signal"):
+		return "collector stopped (host out of memory)"
+	default:
+		return "collector unavailable"
+	}
 }

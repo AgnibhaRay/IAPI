@@ -3,6 +3,7 @@ package adapter
 import (
 	"encoding/json"
 	"os/exec"
+	"strings"
 	"testing"
 )
 
@@ -72,6 +73,31 @@ func TestCollectJSONContract(t *testing.T) {
 		if _, ok := probe[k]; !ok {
 			t.Fatalf("missing key %s", k)
 		}
+	}
+}
+
+func TestCollectLiveFallsBackWithoutBrowser(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 required")
+	}
+	t.Setenv("IAPI_LIVE_BROWSER", "0")
+	cell := `{"origin":"DEL","dest":"BOM","cabin":"ECONOMY","trip_type":"ONE_WAY","require_direct":true}`
+	res, err := CollectTimeout("easemytrip", cell, "2026-09-22", "live", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Quotes) < 1 {
+		t.Fatalf("quotes=%d", len(res.Quotes))
+	}
+	if res.Mode != "fixture" {
+		t.Fatalf("mode=%s", res.Mode)
+	}
+	joined := strings.Join(res.Warnings, ",")
+	if !strings.Contains(joined, "LIVE_SKIPPED:LOW_MEMORY") {
+		t.Fatalf("warnings=%v", res.Warnings)
+	}
+	if res.Quotes[0].FlightKey != nil {
+		_ = *res.Quotes[0].FlightKey
 	}
 }
 

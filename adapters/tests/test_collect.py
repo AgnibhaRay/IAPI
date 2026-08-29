@@ -121,6 +121,72 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(source_class("indigo"), "AIRLINE_DIRECT")
         self.assertEqual(source_class("mmt"), "OTA")
 
+    def test_quote_dict_coerces_numeric_flight_key(self):
+        from iapi_adapters.money import offer
+        from iapi_adapters.schema import quote_from_offer
+        q = quote_from_offer(offer(airline="6E", flight=201, stops=0, total=5000, conv=0))
+        d = q.to_dict()
+        self.assertEqual(d["flight_key"], "201")
+        self.assertIsInstance(d["all_in_cpi"], float)
+        json.dumps(d, allow_nan=False)
+
+    def test_keep_payload_caps_analytics(self):
+        from iapi_adapters.live import keep_payload
+        self.assertFalse(keep_payload("https://google-analytics.com/g/collect", b'{"a":1}'))
+        self.assertFalse(keep_payload("https://example.com/x", b"not-json"))
+        self.assertFalse(keep_payload("https://example.com/x", b"{" + b"x" * (300 * 1024)))
+        airbus = b'{"j":[{"s":[{"TF":1}]}],"CFee":449}'
+        self.assertTrue(keep_payload("https://flight.easemytrip.com/FlightList/AirBus_New", airbus))
+
+    def test_live_low_memory_falls_back(self):
+        import os
+        cell = json.dumps({"origin": "DEL", "dest": "BOM", "cabin": "ECONOMY", "require_direct": True})
+        env = os.environ.copy()
+        env["IAPI_LIVE_BROWSER"] = "0"
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "collect.py"), "--source", "easemytrip", "--cell", cell,
+             "--departure", "2026-09-22", "--mode", "live", "--fallback-fixture"],
+            cwd=ROOT, capture_output=True, text=True, env=env, check=False,
+        )
+        body = json.loads(proc.stdout)
+        self.assertGreaterEqual(len(body["quotes"]), 1)
+        self.assertEqual(body["mode"], "fixture")
+        self.assertIn("LIVE_SKIPPED:LOW_MEMORY", body["warnings"])
+        self.assertIn("FALLBACK_FIXTURE:LOW_MEMORY", body["warnings"])
+        self.assertIsNone(body["error"])
+        for q in body["quotes"]:
+            self.assertIsInstance(q["flight_key"], (str, type(None)))
+            self.assertIsInstance(q["all_in_cpi"], (int, float))
+
+    def test_live_low_memory_without_fallback_is_blocked(self):
+        import os
+        cell = json.dumps({"origin": "DEL", "dest": "BOM", "cabin": "ECONOMY"})
+        env = os.environ.copy()
+        env["IAPI_LIVE_BROWSER"] = "0"
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "collect.py"), "--source", "easemytrip", "--cell", cell,
+             "--departure", "2026-09-22", "--mode", "live"],
+            cwd=ROOT, capture_output=True, text=True, env=env, check=False,
+        )
+        body = json.loads(proc.stdout)
+        self.assertEqual(body["quotes"], [])
+        self.assertEqual(body["error"], "SOURCE_BLOCKED")
+
+    def test_skip_browser_env(self):
+        import os
+        from iapi_adapters.live import skip_browser
+        old = os.environ.get("IAPI_LIVE_BROWSER")
+        try:
+            os.environ["IAPI_LIVE_BROWSER"] = "0"
+            self.assertTrue(skip_browser())
+            os.environ["IAPI_LIVE_BROWSER"] = "1"
+            self.assertFalse(skip_browser())
+        finally:
+            if old is None:
+                os.environ.pop("IAPI_LIVE_BROWSER", None)
+            else:
+                os.environ["IAPI_LIVE_BROWSER"] = old
+
 
 if __name__ == "__main__":
     unittest.main()

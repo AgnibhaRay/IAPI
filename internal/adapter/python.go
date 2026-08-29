@@ -52,6 +52,9 @@ type Quote struct {
 
 // Collect execs adapters/collect.py. Go never parses HTML.
 func Collect(ctx context.Context, source, cellJSON, departure, mode string, fallback bool) (Result, error) {
+	if !Known(source) {
+		return Result{}, fmt.Errorf("unknown source")
+	}
 	py := os.Getenv("IAPI_PYTHON")
 	if py == "" {
 		py = "python3"
@@ -66,11 +69,17 @@ func Collect(ctx context.Context, source, cellJSON, departure, mode string, fall
 	}
 	cmd := exec.CommandContext(ctx, py, args...)
 	cmd.Dir = dir
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	cmd.Env = append(os.Environ(),
+		"PYTHONUNBUFFERED=1",
+		"PYTHONDONTWRITEBYTECODE=1",
+		"MALLOC_ARENA_MAX=2",
+	)
+	stdout := &capBuffer{max: 1 << 20}
+	stderr := &capBuffer{max: 64 << 10}
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
 	runErr := cmd.Run()
-	out := stdout.Bytes()
+	out := extractJSON(stdout.Bytes())
 	if len(bytes.TrimSpace(out)) == 0 {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" && runErr != nil {
@@ -79,7 +88,7 @@ func Collect(ctx context.Context, source, cellJSON, departure, mode string, fall
 		if msg == "" {
 			msg = "empty stdout"
 		}
-		return Result{}, fmt.Errorf("adapter %s: %s", source, msg)
+		return Result{}, fmt.Errorf("adapter %s: %s", source, shortErr(msg))
 	}
 	var res Result
 	if err := json.Unmarshal(out, &res); err != nil {
@@ -87,6 +96,14 @@ func Collect(ctx context.Context, source, cellJSON, departure, mode string, fall
 	}
 	res.Raw = append(json.RawMessage(nil), out...)
 	return res, nil
+}
+
+func shortErr(msg string) string {
+	msg = strings.ReplaceAll(msg, "\n", " ")
+	if len(msg) > 240 {
+		return msg[:240]
+	}
+	return msg
 }
 
 func findAdapters() string {

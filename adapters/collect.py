@@ -37,27 +37,43 @@ def run(source: str, cell: Cell, departure: str, mode: str, fallback: bool) -> d
     used = mode
 
     if mode == "live":
-        from iapi_adapters.live import fetch_offers
-        try:
-            dep = datetime.strptime(departure, "%Y-%m-%d")
-            live = fetch_offers(code, cell, dep, timeout_s=75)
-            offers = live.offers
-            warnings.extend(live.warnings)
-            if live.http_status:
-                http_status = live.http_status
-        except Exception as e:
-            raw = str(e)
-            err_name = raw if raw in {"PLAYWRIGHT_MISSING", "SOURCE_BLOCKED", "NO_INVENTORY"} else "SOURCE_ERROR"
-            warnings.append(f"{type(e).__name__}:{raw[:240]}")
+        from iapi_adapters.live import fetch_offers, skip_browser
+        if skip_browser():
+            warnings.append("LIVE_SKIPPED:LOW_MEMORY")
             if fallback:
                 offers = mod.parse(load_fixture(code))
-                warnings.append(f"FALLBACK_FIXTURE:{err_name}")
+                warnings.append("FALLBACK_FIXTURE:LOW_MEMORY")
                 used = "fixture"
-                err = None
             else:
                 return result_dict(
-                    quotes=[], source=code, mode="live", http_status=None, error=err_name, warnings=warnings
+                    quotes=[],
+                    source=code,
+                    mode="live",
+                    http_status=None,
+                    error="SOURCE_BLOCKED",
+                    warnings=warnings,
                 )
+        else:
+            try:
+                dep = datetime.strptime(departure, "%Y-%m-%d")
+                live = fetch_offers(code, cell, dep, timeout_s=75)
+                offers = live.offers
+                warnings.extend(live.warnings)
+                if live.http_status:
+                    http_status = live.http_status
+            except Exception as e:
+                raw = str(e)
+                err_name = raw if raw in {"PLAYWRIGHT_MISSING", "SOURCE_BLOCKED", "NO_INVENTORY"} else "SOURCE_ERROR"
+                warnings.append(err_name)
+                if fallback:
+                    offers = mod.parse(load_fixture(code))
+                    warnings.append(f"FALLBACK_FIXTURE:{err_name}")
+                    used = "fixture"
+                    err = None
+                else:
+                    return result_dict(
+                        quotes=[], source=code, mode="live", http_status=None, error=err_name, warnings=warnings
+                    )
     else:
         offers = mod.parse(load_fixture(code))
 
@@ -84,8 +100,18 @@ def main() -> int:
     p.add_argument("--fallback-fixture", action="store_true")
     args = p.parse_args()
     cell = Cell.from_json(json.loads(args.cell))
-    out = run(args.source, cell, args.departure, args.mode, args.fallback_fixture)
-    json.dump(out, sys.stdout, separators=(",", ":"))
+    try:
+        out = run(args.source, cell, args.departure, args.mode, args.fallback_fixture)
+    except KeyError as e:
+        json.dump(
+            {"source": args.source, "mode": args.mode, "quotes": [], "http_status": None, "error": "UNKNOWN_SOURCE", "warnings": [str(e)]},
+            sys.stdout,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        sys.stdout.write("\n")
+        return 1
+    json.dump(out, sys.stdout, separators=(",", ":"), allow_nan=False)
     sys.stdout.write("\n")
     return 0 if not out.get("error") or out.get("quotes") else 1
 

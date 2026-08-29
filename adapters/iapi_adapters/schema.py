@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -71,7 +71,35 @@ class CanonicalQuote:
     warnings: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        fk = self.flight_key
+        if fk is not None:
+            fk = str(fk).strip() or None
+        return {
+            "airline_iata": str(self.airline_iata or "").upper(),
+            "flight_key": fk,
+            "is_direct": bool(self.is_direct),
+            "currency": self.currency or "INR",
+            "base_fare": _num(self.base_fare),
+            "taxes": _num(self.taxes),
+            "fuel_surcharge": _num(self.fuel_surcharge),
+            "airport_fees": _num(self.airport_fees),
+            "conv_fee": _num(self.conv_fee),
+            "all_in_cpi": _num(self.all_in_cpi),
+            "all_in_consumer": _num(self.all_in_consumer),
+            "fare_brand": self.fare_brand if self.fare_brand is None else str(self.fare_brand),
+            "refundable": self.refundable if isinstance(self.refundable, bool) else None,
+            "warnings": list(self.warnings or []),
+        }
+
+
+def _num(x: Any) -> float:
+    try:
+        n = float(x)
+    except (TypeError, ValueError):
+        return 0.0
+    if n != n or n in (float("inf"), float("-inf")):  # NaN or Inf
+        return 0.0
+    return round2(n)
 
 
 def round2(x: float) -> float:

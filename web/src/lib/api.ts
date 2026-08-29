@@ -152,6 +152,27 @@ function collectLiveOrigin() {
   return API_BASE;
 }
 
+async function readJSON<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    const snippet = text.trim().replace(/\s+/g, " ").slice(0, 80);
+    throw new Error(
+      `Collector returned a non-JSON response (${res.status})${snippet ? `: ${snippet}` : ""}`,
+    );
+  }
+}
+
+function collectErrorMessage(body: LiveCollect | undefined, res: Response): string {
+  const e = body?.error;
+  if (typeof e === "string" && e) return e;
+  if (e && typeof e === "object") {
+    return e.message || e.code || "collect failed";
+  }
+  return `${res.status} ${res.statusText}`.trim();
+}
+
 export async function fetchLiveCollect(params: {
   source: string;
   origin: string;
@@ -166,36 +187,42 @@ export async function fetchLiveCollect(params: {
     dest: params.dest,
     mode: params.mode,
   });
-  if (params.fallback) q.set("fallback", "1");
+  if (params.mode === "live") {
+    q.set("fallback", params.fallback === false ? "0" : "1");
+  }
   if (params.departure) q.set("departure", params.departure);
   const origin = collectLiveOrigin();
   let res = await fetch(`${origin}/v1/collect/live?${q.toString()}`, {
     cache: "no-store",
-    signal: AbortSignal.timeout(params.mode === "live" ? 20_000 : 20_000),
+    signal: AbortSignal.timeout(20_000),
   });
-  let body = (await res.json()) as LiveCollect;
+  let body = await readJSON<LiveCollect>(res);
   const started = Date.now();
-  while (body.status === "RUNNING" && body.job_id && Date.now() - started < 130_000) {
-    await new Promise((r) => setTimeout(r, 2000));
+  while (body.status === "RUNNING" && body.job_id && Date.now() - started < 90_000) {
+    await new Promise((r) => setTimeout(r, 1500));
     res = await fetch(`${origin}/v1/collect/live?job=${encodeURIComponent(body.job_id)}`, {
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
     });
-    body = (await res.json()) as LiveCollect;
+    body = await readJSON<LiveCollect>(res);
   }
   if (body.status === "RUNNING") {
     const err = new Error("live collect timed out") as Error & { payload?: LiveCollect };
     err.payload = body;
     throw err;
   }
-  if (!res.ok && body.status !== "RUNNING") {
-    const msg =
-      typeof body.error === "object" && body.error?.message
-        ? body.error.message
-        : `${res.status} ${res.statusText}`;
-    const err = new Error(msg) as Error & { payload?: LiveCollect };
+  if (body.status === "EXPIRED") {
+    const err = new Error("collect job expired — try again") as Error & { payload?: LiveCollect };
     err.payload = body;
     throw err;
+  }
+  if (!res.ok && body.status !== "RUNNING") {
+    const err = new Error(collectErrorMessage(body, res)) as Error & { payload?: LiveCollect };
+    err.payload = body;
+    throw err;
+  }
+  if (!Array.isArray(body.quotes)) {
+    body.quotes = [];
   }
   return body;
 }

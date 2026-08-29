@@ -25,6 +25,15 @@ def iata(raw: str | None) -> str:
     return IATA.get(s.lower(), s[:3].upper())
 
 
+def _flight_key(flight: object) -> str | None:
+    if flight is None:
+        return None
+    s = str(flight).strip()
+    if not s or s.lower() in {"none", "null"}:
+        return None
+    return s
+
+
 def split_all_in(total: float, conv_fee: float = 0.0) -> dict[str, float]:
     """When a vendor only publishes one all-in number, allocate CPI vs fee."""
     cpi = round(max(total - conv_fee, 0) + 1e-9, 2)
@@ -71,7 +80,7 @@ def offer(
         conv = parts["conv_fee"]
     return Offer(
         airline_iata=iata(airline),
-        flight_key=flight,
+        flight_key=_flight_key(flight),
         is_direct=int(stops or 0) == 0,
         cabin=(cabin or "ECONOMY").upper(),
         base_fare=float(base),

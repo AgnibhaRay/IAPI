@@ -13,3 +13,5 @@ services:
         value: v1.0
       - key: IAPI_LIVE_ASYNC
         value: "1"
+      - key: IAPI_LIVE_BROWSER
+        value: "0"

@@ -19,10 +19,12 @@ export default function LivePage() {
   const [dest, setDest] = useState("BOM");
   const [data, setData] = useState<LiveCollect | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState<"live" | "fixture" | null>(null);
 
   async function run(mode: "live" | "fixture", fallback = false) {
     setErr(null);
+    setInfo(null);
     setLoading(mode);
     try {
       const body = await fetchLiveCollect({
@@ -30,9 +32,17 @@ export default function LivePage() {
         origin,
         dest,
         mode,
-        fallback,
+        fallback: mode === "live" ? true : fallback,
       });
       setData(body);
+      const warns = body.warnings ?? [];
+      if (warns.some((w) => w.includes("LIVE_SKIPPED"))) {
+        setInfo(
+          "Live browser was not started on this host (512 MB RAM cap). Showing the golden fixture for the same CanonicalQuote contract.",
+        );
+      } else if (warns.some((w) => w.startsWith("FALLBACK_FIXTURE"))) {
+        setInfo("Live source did not return fares. Showing the golden fixture for this cell.");
+      }
       if (body.error && !body.quotes?.length) {
         setErr(typeof body.error === "string" ? body.error : body.error.message || "collect failed");
       }
@@ -64,8 +74,11 @@ export default function LivePage() {
         Playwright opens EaseMyTrip the way a traveller does, Python maps the listing to
         the same <code className="text-navy">CanonicalQuote</code> JSON the index engine
         already compiles, then Go stops. CPI price is base + taxes + fuel + airport. OTA
-        convenience fee is stored separately. Production at MoSPI replaces this collector
-        with airline/GDS APIs behind the same contract.
+        convenience fee is stored separately. On the free Render host (512&nbsp;MB), live
+        Chromium is skipped so it cannot OOM the API — Fetch still returns the golden
+        fixture for this cell. Run the collector locally for a real public-page pull.
+        Production at MoSPI replaces this collector with airline/GDS APIs behind the same
+        contract.
       </p>
       <div className="mb-4 flex flex-wrap items-end gap-3 text-sm">
         <label>
@@ -125,10 +138,11 @@ export default function LivePage() {
       {loading ? (
         <Banner kind="info">
           {loading === "live"
-            ? "Opening the public search page (up to ~45s). The index engine is not involved."
+            ? "Collecting. If the cloud host is short on RAM, the golden fixture is returned immediately."
             : "Parsing the golden fixture for this source."}
         </Banner>
       ) : null}
+      {info ? <Banner kind="info">{info}</Banner> : null}
       {err ? <Banner kind="error">{typeof err === "string" ? err : JSON.stringify(err)}</Banner> : null}
       {data?.departure ? (
         <p className="mb-2 text-sm text-muted">
@@ -168,17 +182,21 @@ export default function LivePage() {
   );
 }
 
+function inr(n: unknown, digits = 2): string {
+  const x = typeof n === "number" ? n : Number(n);
+  return Number.isFinite(x) ? x.toFixed(digits) : "—";
+}
+
 function QuoteRow({ q }: { q: LiveQuote }) {
   return (
     <tr className="border-t border-line">
       <td className="px-3 py-2 font-medium">{q.airline_iata}</td>
       <td className="px-3 py-2">{q.flight_key || "—"}</td>
-      <td className="px-3 py-2">{q.all_in_cpi.toFixed(2)}</td>
-      <td className="px-3 py-2">{q.conv_fee.toFixed(0)}</td>
-      <td className="px-3 py-2">{q.all_in_consumer.toFixed(2)}</td>
+      <td className="px-3 py-2">{inr(q.all_in_cpi)}</td>
+      <td className="px-3 py-2">{inr(q.conv_fee, 0)}</td>
+      <td className="px-3 py-2">{inr(q.all_in_consumer)}</td>
       <td className="px-3 py-2 text-xs text-muted">
-        {q.base_fare.toFixed(0)} + {q.taxes.toFixed(0)} + {q.fuel_surcharge.toFixed(0)} +{" "}
-        {q.airport_fees.toFixed(0)}
+        {inr(q.base_fare, 0)} + {inr(q.taxes, 0)} + {inr(q.fuel_surcharge, 0)} + {inr(q.airport_fees, 0)}
       </td>
     </tr>
   );

@@ -51,12 +51,56 @@ def url_for(code: str, cell: Cell, departure: datetime, date_fmt: str = "%d/%m/%
     return tmpl.format(o=cell.origin, d=cell.dest, date=departure.strftime(date_fmt))
 
 
+_MAX_PAYLOADS = 6
+_MAX_BODY = 256 * 1024
+_MAX_PAGE_TEXT = 12_000
+_KEEP_URL = (
+    "airbus", "airavail", "flightlist", "flight/search", "searchresult",
+    "flights", "listing", "getfares", "airsearch",
+)
+_BLOCK_URL = (
+    "google-analytics", "googletagmanager", "doubleclick", "facebook.net",
+    "moengage", "hotjar", "clarity.ms", "scorecardresearch", "trustpilot",
+    "embracechat", "cdn-cgi/challenge",
+)
+
+
+def skip_browser() -> bool:
+    """Do not launch Chromium/Firefox on a 512MB box — it OOMs the API."""
+    v = os.environ.get("IAPI_LIVE_BROWSER", "").strip().lower()
+    if v in ("0", "false", "no"):
+        return True
+    if v in ("1", "true", "yes"):
+        return False
+    lim = _cgroup_memory_mb()
+    return lim is not None and lim < 700
+
+
+def _cgroup_memory_mb() -> float | None:
+    for path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            raw = open(path, encoding="utf-8").read().strip()
+        except OSError:
+            continue
+        if not raw or raw == "max":
+            continue
+        try:
+            n = int(raw)
+        except ValueError:
+            continue
+        if n <= 0 or n > 1 << 60:
+            continue
+        return n / (1024 * 1024)
+    return None
+
+
 def fetch_offers(code: str, cell: Cell, departure: datetime, timeout_s: float = 45) -> LiveFetch:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as e:
         raise RuntimeError("PLAYWRIGHT_MISSING") from e
 
+    timeout_s = _timeout(timeout_s)
     warnings: list[str] = ["LIVE_PUBLIC_SEARCH"]
     payloads: list[Any] = []
     text = ""
@@ -64,21 +108,40 @@ def fetch_offers(code: str, cell: Cell, departure: datetime, timeout_s: float = 
     with sync_playwright() as p:
         browser, browser_name = _launch(p)
         warnings.append(f"BROWSER:{browser_name}")
-        context = browser.new_context(locale="en-IN", timezone_id="Asia/Kolkata")
+        context = browser.new_context(
+            locale="en-IN",
+            timezone_id="Asia/Kolkata",
+            java_script_enabled=True,
+            viewport={"width": 1024, "height": 720},
+        )
+        context.set_default_timeout(timeout_s * 1000)
         page = context.new_page()
-        page.set_default_timeout(timeout_s * 1000)
         page.on("response", lambda resp: _capture_json(resp, payloads))
         try:
+            page.route("**/*", _cheap_route)
             if code == "easemytrip":
                 _search_easemytrip(page, cell, departure)
             else:
                 page.goto(url_for(code, cell, departure), wait_until="domcontentloaded")
                 _wait_results(page, timeout_s)
-            text = page.inner_text("body")
+            if not payloads:
+                try:
+                    text = (page.inner_text("body") or "")[:_MAX_PAGE_TEXT]
+                except Exception:
+                    text = ""
         finally:
-            browser.close()
+            try:
+                context.close()
+            except Exception:
+                pass
+            try:
+                browser.close()
+            except Exception:
+                pass
+            payloads[:] = payloads[:_MAX_PAYLOADS]
 
     offers = _offers_from_payloads(code, payloads)
+    payloads.clear()
     if offers:
         warnings.append("LIVE_JSON")
     else:
@@ -89,11 +152,19 @@ def fetch_offers(code: str, cell: Cell, departure: datetime, timeout_s: float = 
         low = (text or "").lower()
         if "no flight" in low or "0 flights available" in low:
             raise RuntimeError("NO_INVENTORY")
-        if "502" in low or "access denied" in low or "captcha" in low or "cf-challenge" in low:
-            raise RuntimeError("SOURCE_BLOCKED")
         raise RuntimeError("SOURCE_BLOCKED")
     offers = _apply_ota_fee(code, offers, warnings)
     return LiveFetch(offers=offers, warnings=warnings, http_status=200)
+
+
+def _timeout(default: float) -> float:
+    raw = os.environ.get("IAPI_LIVE_TIMEOUT", "").strip()
+    if not raw:
+        return min(default, 50)
+    try:
+        return max(15.0, min(float(raw), 50.0))
+    except ValueError:
+        return min(default, 50)
 
 
 _CHROMIUM_ARGS = [
@@ -103,6 +174,12 @@ _CHROMIUM_ARGS = [
     "--disable-extensions",
     "--mute-audio",
     "--no-first-run",
+    "--disable-background-networking",
+    "--disable-sync",
+    "--no-default-browser-check",
+    "--renderer-process-limit=1",
+    "--blink-settings=imagesEnabled=false",
+    "--js-flags=--max-old-space-size=96",
 ]
 
 
@@ -135,15 +212,46 @@ def _launch(p):
     raise RuntimeError("SOURCE_ERROR")
 
 
+def _cheap_route(route) -> None:
+    try:
+        req = route.request
+        rt = req.resource_type
+        if rt in ("image", "media", "font"):
+            route.abort()
+            return
+        url = (req.url or "").lower()
+        if any(b in url for b in _BLOCK_URL):
+            route.abort()
+            return
+        route.continue_()
+    except Exception:
+        try:
+            route.continue_()
+        except Exception:
+            pass
+
+
+def keep_payload(url: str, body: bytes) -> bool:
+    """True when this XHR is worth keeping. Caps RAM on the 512MB Render box."""
+    if not body or len(body) > _MAX_BODY or body[:1] not in (b"{", b"["):
+        return False
+    u = (url or "").lower()
+    if any(skip in u for skip in _BLOCK_URL):
+        return False
+    if any(k in u for k in _KEEP_URL):
+        return True
+    head = body[:4096]
+    return b'"j"' in head and (b'"s"' in head or b"dctFltDtl" in head or b"CFee" in head)
+
+
 def _capture_json(resp, payloads: list[Any]) -> None:
-    url = resp.url or ""
-    if any(skip in url for skip in ("moengage", "google", "facebook", "trustpilot", "embracechat")):
+    if len(payloads) >= _MAX_PAYLOADS:
         return
     try:
         body = resp.body()
     except Exception:
         return
-    if not body or body[:1] not in (b"{", b"["):
+    if not keep_payload(resp.url or "", body):
         return
     try:
         data = json.loads(body)
@@ -319,6 +427,8 @@ def _first_str(d: dict[str, Any], keys: set[str]) -> str | None:
         v = lower.get(k)
         if isinstance(v, str) and v.strip():
             return v.strip()
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return str(int(v)) if float(v).is_integer() else str(v)
     return None
 
 
