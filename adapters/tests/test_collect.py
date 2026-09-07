@@ -137,6 +137,10 @@ class ParseTests(unittest.TestCase):
         self.assertFalse(keep_payload("https://example.com/x", b"{" + b"x" * (300 * 1024)))
         airbus = b'{"j":[{"s":[{"TF":1}]}],"CFee":449}'
         self.assertTrue(keep_payload("https://flight.easemytrip.com/FlightList/AirBus_New", airbus))
+        fat = airbus + b" " * (300 * 1024)
+        self.assertTrue(
+            keep_payload("https://flightservice-node.easemytrip.com/AirAvail_Lights/AirBus_New", fat)
+        )
 
     def test_live_low_memory_falls_back(self):
         import os
@@ -180,6 +184,8 @@ class ParseTests(unittest.TestCase):
             os.environ["IAPI_LIVE_BROWSER"] = "0"
             self.assertTrue(skip_browser())
             os.environ["IAPI_LIVE_BROWSER"] = "1"
+            self.assertFalse(skip_browser())
+            os.environ.pop("IAPI_LIVE_BROWSER", None)
             self.assertFalse(skip_browser())
         finally:
             if old is None:

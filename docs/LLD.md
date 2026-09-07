@@ -564,15 +564,16 @@ Loads CSV → quotes with `triggered_by='seed'`, status ACCEPTED, then `compile_
 
 ## 9. API contracts
 
-Base: `/v1`. Auth: `Authorization: Bearer <jwt>`. CORS locked to dashboard origin.  
+Base: `/v1`. **v1 auth:** when `IAPI_OFFICER_KEY` is set, write/officer routes require `X-Officer-Key` or `Authorization: Bearer <key>`. If the env is unset, those routes stay open (local and CI). JWT roles (`public` / `officer` / `admin`) are deferred.  
 Implemented in **Go** (`cmd/api`). This section is the HTTP contract (OpenAPI can be generated from it later).
 
 ### 9.1 Auth
 
 | Endpoint | Role | Notes |
 |---|---|---|
-| `POST /v1/auth/login` | — | demo users `officer@mospi` / `admin@mospi` |
-| `GET /v1/me` | any | `{ role, name }` |
+| *(v1)* shared officer key | write routes | `/v1/collect/live`, `POST /v1/quotes/{id}/review`, `POST /v1/admin/compile` |
+| `POST /v1/auth/login` | — | deferred (JWT) |
+| `GET /v1/me` | any | deferred (JWT) |
 
 ### 9.2 Sample and metadata
 

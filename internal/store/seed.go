@@ -125,8 +125,17 @@ func (s *Store) Seed(ctx context.Context, f sample.File, weightYear int) (uuid.U
 		}
 	}
 
-	_, _ = tx.Exec(ctx, `INSERT INTO event_calendar (date, tag, note) VALUES ($1,'DIWALI','Synthetic spike window')`,
-		mustDate("2026-11-08"))
+	for _, ev := range []struct {
+		d, tag, note string
+	}{
+		{"2026-08-15", "INDEPENDENCE_DAY", "Domestic demand bump"},
+		{"2026-09-14", "ONAM", "South-India festive demand"},
+		{"2026-10-20", "DUSSEHRA", "Navratri/Dussehra travel"},
+		{"2026-11-08", "DIWALI", "Synthetic spike window"},
+	} {
+		_, _ = tx.Exec(ctx, `INSERT INTO event_calendar (date, tag, note) VALUES ($1,$2,$3)`,
+			mustDate(ev.d), ev.tag, ev.note)
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return uuid.Nil, err

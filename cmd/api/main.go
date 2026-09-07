@@ -152,8 +152,10 @@ func main() {
 			fmt.Sprintf("%.1f", p.Coverage), p.Quality, cfg.SampleTag})
 		cw.Flush()
 	})
-	mux.HandleFunc("GET /v1/collect/live", handleCollectLive)
-	mux.HandleFunc("POST /v1/collect/live", handleCollectLive)
+	mux.HandleFunc("GET /v1/collect/live", requireOfficer(handleCollectLive(st, cfg)))
+	mux.HandleFunc("POST /v1/collect/live", requireOfficer(handleCollectLive(st, cfg)))
+	mux.HandleFunc("POST /v1/quotes/{id}/review", requireOfficer(handleQuoteReview(st)))
+	mux.HandleFunc("POST /v1/admin/compile", requireOfficer(handleAdminCompile(st, cfg)))
 
 	h := cors(mux)
 	log.Printf("IAPI API on %s", cfg.ListenAddr)
@@ -185,7 +187,8 @@ func httpError(w http.ResponseWriter, err error) {
 func cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Officer-Key, X-Officer-Actor")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -236,7 +239,8 @@ func collectorsReady() string {
 	return "missing"
 }
 
-func handleCollectLive(w http.ResponseWriter, r *http.Request) {
+func handleCollectLive(st *store.Store, cfg config.Config) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 	if id := q(r, "job", ""); id != "" {
 		if len(id) > 64 {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "BAD_JOB"}})
@@ -317,7 +321,7 @@ func handleCollectLive(w http.ResponseWriter, r *http.Request) {
 		liveJobs.Store(id, liveJob{Status: "RUNNING", Code: http.StatusAccepted})
 		go func() {
 			defer liveBusy.Store(false)
-			runLiveJob(id, source, origin, dest, departure, fallback)
+			runLiveJob(st, cfg, id, source, origin, dest, departure, fallback)
 		}()
 		writeJSON(w, http.StatusAccepted, map[string]any{
 			"status": "RUNNING", "job_id": id, "mode": "live",
@@ -327,8 +331,9 @@ func handleCollectLive(w http.ResponseWriter, r *http.Request) {
 	}
 
 	defer liveBusy.Store(false)
-	code, body := collectLiveResult(source, origin, dest, departure, mode, fallback)
+	code, body := collectLiveResult(st, cfg, source, origin, dest, departure, mode, fallback)
 	writeJSON(w, code, body)
+	}
 }
 
 type liveJob struct {
@@ -337,15 +342,15 @@ type liveJob struct {
 	Body   map[string]any
 }
 
-func runLiveJob(id, source, origin, dest, departure string, fallback bool) {
-	code, body := collectLiveResult(source, origin, dest, departure, "live", fallback)
+func runLiveJob(st *store.Store, cfg config.Config, id, source, origin, dest, departure string, fallback bool) {
+	code, body := collectLiveResult(st, cfg, source, origin, dest, departure, "live", fallback)
 	body["status"] = "DONE"
 	body["job_id"] = id
 	liveJobs.Store(id, liveJob{Status: "DONE", Code: code, Body: body})
 	time.AfterFunc(3*time.Minute, func() { liveJobs.Delete(id) })
 }
 
-func collectLiveResult(source, origin, dest, departure, mode string, fallback bool) (int, map[string]any) {
+func collectLiveResult(st *store.Store, cfg config.Config, source, origin, dest, departure, mode string, fallback bool) (int, map[string]any) {
 	cell, _ := json.Marshal(map[string]any{
 		"origin": origin, "dest": dest, "cabin": "ECONOMY", "trip_type": "ONE_WAY",
 		"require_direct": true, "source_code": source,
@@ -374,6 +379,24 @@ func collectLiveResult(source, origin, dest, departure, mode string, fallback bo
 	meta["http_status"] = res.HTTPStatus
 	meta["error"] = res.Error
 	meta["warnings"] = res.Warnings
+	if st != nil && res.Mode == "live" && len(quotes) > 0 && res.Error == nil {
+		col := domain.CivilDate(time.Now().In(domain.IST))
+		dep, err := domain.ParseDate(departure)
+		if err == nil {
+			sid, err := st.SampleIDByTag(context.Background(), cfg.SampleTag)
+			if err == nil {
+				ing, err := st.IngestLiveQuotes(context.Background(), sid, origin, dest, source, col, dep, quotes)
+				if err != nil {
+					log.Printf("ingest live %s: %v", source, err)
+				} else {
+					meta["ingested"] = ing.Inserted
+					if ing.ScaleRatio > 0 {
+						meta["scale_ratio"] = ing.ScaleRatio
+					}
+				}
+			}
+		}
+	}
 	return http.StatusOK, meta
 }
 

@@ -124,7 +124,7 @@ func Ready() bool {
 }
 
 func CollectTimeout(source, cellJSON, departure, mode string, fallback bool) (Result, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	return Collect(ctx, source, cellJSON, departure, mode, fallback)
 }

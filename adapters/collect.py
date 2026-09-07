@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 from iapi_adapters.registry import canonical_code, module_for, source_class
-from iapi_adapters.schema import Cell, result_dict
+from iapi_adapters.schema import Cell, quote_from_offer, result_dict
 from iapi_adapters.selection import select_quotes
 
 FIXTURES = ROOT / "iapi_adapters" / "fixtures"
@@ -78,6 +78,8 @@ def run(source: str, cell: Cell, departure: str, mode: str, fallback: bool) -> d
         offers = mod.parse(load_fixture(code))
 
     quotes = select_quotes(offers, cell)
+    if used == "live":
+        quotes = _ensure_live_carriers(quotes, offers, cell)
     if not quotes and err is None:
         err = "NO_INVENTORY"
         http_status = 200
@@ -89,6 +91,26 @@ def run(source: str, cell: Cell, departure: str, mode: str, fallback: bool) -> d
         error=err,
         warnings=warnings,
     )
+
+
+def _ensure_live_carriers(quotes, offers, cell):
+    """Keep 6E/AI/QP on the live DEL–BOM cell so airline sources can be filled from the same pull."""
+    have = {q.airline_iata for q in quotes}
+    by_al = {}
+    for o in offers:
+        if not o.is_direct and cell.require_direct:
+            continue
+        k = (o.airline_iata or "").upper()
+        if k not in by_al or (o.base_fare + o.taxes + o.fuel_surcharge + o.airport_fees) < (
+            by_al[k].base_fare + by_al[k].taxes + by_al[k].fuel_surcharge + by_al[k].airport_fees
+        ):
+            by_al[k] = o
+    extra = []
+    for k in ("6E", "AI", "QP"):
+        if k in have or k not in by_al:
+            continue
+        extra.append(quote_from_offer(by_al[k]))
+    return list(quotes) + extra
 
 
 def main() -> int:

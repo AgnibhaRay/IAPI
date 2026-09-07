@@ -12,17 +12,19 @@ Go owns the backend. Python is only for live source adapters. The index engine n
 
 | Layer | Choice |
 |---|---|
-| API, jobs, index engine | **Go** (`net/http` or chi, pgx, asynq or Redis workers) |
+| API, jobs, index engine | **Go** (`net/http`, pgx, goose) |
 | Source adapters | **Python 3.12** (`adapters/`) — IndiGo, Air India, Akasa, EaseMyTrip, MakeMyTrip, Cleartrip. Fixture mode is stdlib-only; Playwright is optional for `--mode live`. |
-| Database | PostgreSQL 16 |
-| Queue / locks | Redis |
+| Database | PostgreSQL 16 (Neon) |
+| Queue / cron | Go worker (`cmd/worker`); Redis optional |
 | Dashboard | Next.js (React) |
-| Packaging | Docker Compose |
+| Auth (v1) | Shared officer API key on write routes (`IAPI_OFFICER_KEY`) |
+| Packaging | Docker (Render) + Compose locally |
 
 ## Documents
 
 | File | What it is |
 |---|---|
+| [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | What is implemented vs planned |
 | [docs/HLD.md](docs/HLD.md) | High-level design |
 | [docs/LLD.md](docs/LLD.md) | Low-level design (schema, jobs, APIs) |
 | [docs/SIH26056_IAPI_Team_Plan.pdf](docs/SIH26056_IAPI_Team_Plan.pdf) | Team plan (shareable) |
@@ -77,12 +79,16 @@ Useful API checks:
 - `GET /v1/indices?code=AAPI-D&frequency=DAILY&from=2026-11-05&to=2026-11-12`
 - `GET /v1/indices?code=AAPI-M&frequency=MONTHLY&from=2026-06-01&to=2026-11-01`
 - `GET /v1/exports/cpi-airfare.csv?month=2026-11`
+- `POST /v1/quotes/{id}/review` (officer key)
+- `POST /v1/admin/compile` (officer key)
 
-v1 uses a **Go mock fixture** for the compiled index (June–November 2026, Diwali spike in early November). Python adapters serve `GET /v1/collect/live` (EaseMyTrip live, six sources in fixture mode). Live collect is **not** on the `worker all` compile path, so a blocked website cannot kill the demo. Officer login is not wired yet.
+v1 uses a **Go mock fixture** for the compiled index (June–November 2026, Diwali spike in early November). Python adapters serve `GET /v1/collect/live` (EaseMyTrip live, six sources in fixture mode). Live collect is **not** on the `worker all` compile path, so a blocked website cannot kill the demo.
+
+When `IAPI_OFFICER_KEY` is set, write/officer routes require `X-Officer-Key` or `Authorization: Bearer`. Leave it unset for local tests. Set the same value on Render and as `IAPI_OFFICER_KEY` on Vercel so the dashboard can send it.
 
 ## Status
 
-v1: schema, fixture seed, index engine, HTTP API, Next.js dashboard, six Python source adapters, live EaseMyTrip collect. Not yet: officer REVIEW workflow, JWT.
+v1: schema, fixture seed, index engine, HTTP API, Next.js dashboard, six Python source adapters, live EaseMyTrip collect, `audit_log` on review/compile, officer accept/reject + recompile, shared officer key, CI. JWT roles are deferred.
 
 ## Licence / use
 

@@ -11,8 +11,7 @@ The app proxies `/backend/*` to `http://127.0.0.1:8088` (`IAPI_API_ORIGIN` to ov
 
 | Route | What it shows |
 |---|---|
-| `/` | AAPI-D / AAPI-I / AAPI-M, CPI CSV download |
-| `/compare` | AAPI-M vs uploaded or illustrative CPI CSV |
+| `/` | AAPI-D / AAPI-I / AAPI-M, live DEL–BOM fares, CPI CSV download |
 | `/routes` | Route contributions + quote lineage |
 | `/spread` | AAPI-AIR vs AAPI-OTA vs AAPI-SPREAD |
 | `/quotes` | Filterable accepted quotes |

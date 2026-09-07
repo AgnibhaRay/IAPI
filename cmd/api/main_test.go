@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AgnibhaRay/IAPI/internal/config"
 )
 
 func resetLiveGates() {
@@ -41,7 +43,7 @@ func TestHandleCollectLiveFixture(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/collect/live?source=easemytrip&origin=DEL&dest=BOM&mode=fixture&departure=2026-09-22", nil)
 	rec := httptest.NewRecorder()
-	handleCollectLive(rec, req)
+	handleCollectLive(nil, config.Config{})(rec, req)
 	if rec.Code != 200 {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -59,7 +61,7 @@ func TestHandleCollectLiveRejectsUnknownSource(t *testing.T) {
 	resetLiveGates()
 	req := httptest.NewRequest(http.MethodGet, "/v1/collect/live?source=evil&origin=DEL&dest=BOM&mode=fixture", nil)
 	rec := httptest.NewRecorder()
-	handleCollectLive(rec, req)
+	handleCollectLive(nil, config.Config{})(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status=%d", rec.Code)
 	}
@@ -69,7 +71,7 @@ func TestHandleCollectLiveRejectsBadCell(t *testing.T) {
 	resetLiveGates()
 	req := httptest.NewRequest(http.MethodGet, "/v1/collect/live?source=indigo&origin=DE&dest=BOM&mode=fixture", nil)
 	rec := httptest.NewRecorder()
-	handleCollectLive(rec, req)
+	handleCollectLive(nil, config.Config{})(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status=%d", rec.Code)
 	}
@@ -104,7 +106,7 @@ func TestHandleCollectLiveLowMemFallback(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/v1/collect/live?source=easemytrip&origin=DEL&dest=BOM&mode=live&departure=2026-09-22", nil)
 	rec := httptest.NewRecorder()
-	handleCollectLive(rec, req)
+	handleCollectLive(nil, config.Config{})(rec, req)
 	if rec.Code != 200 {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}

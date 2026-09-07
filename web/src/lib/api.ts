@@ -56,6 +56,7 @@ export type QuoteRow = {
   conv_fee: number;
   all_in_consumer: number;
   airline_iata: string;
+  flight_key?: string;
   status: string;
 };
 
@@ -69,12 +70,55 @@ export type LineageRow = {
   collection_date: string;
 };
 
+function officerHeaders(json = false): HeadersInit {
+  const h: Record<string, string> = {};
+  if (json) h["Content-Type"] = "application/json";
+  const key = process.env.NEXT_PUBLIC_OFFICER_KEY;
+  if (key) h["X-Officer-Key"] = key;
+  return h;
+}
+
 async function getJSON<T>(path: string): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, { cache: "no-store" });
   if (!res.ok) {
     throw new Error(`${path} ${res.status}`);
   }
   return res.json() as Promise<T>;
+}
+
+export type ReviewResult = {
+  id: string;
+  from: string;
+  to: string;
+  reason?: string;
+};
+
+export async function reviewQuote(id: string, decision: "ACCEPT" | "REJECT", reason = "") {
+  const res = await fetch(`${API_BASE}/v1/quotes/${encodeURIComponent(id)}/review`, {
+    method: "POST",
+    cache: "no-store",
+    headers: officerHeaders(true),
+    body: JSON.stringify({ decision, reason }),
+  });
+  const body = await readJSON<ReviewResult & { error?: { code?: string; message?: string } }>(res);
+  if (!res.ok) {
+    throw new Error(body.error?.message || body.error?.code || `review ${res.status}`);
+  }
+  return body;
+}
+
+export async function compileIndex(date: string) {
+  const res = await fetch(`${API_BASE}/v1/admin/compile`, {
+    method: "POST",
+    cache: "no-store",
+    headers: officerHeaders(true),
+    body: JSON.stringify({ date }),
+  });
+  const body = await readJSON<{ status?: string; date?: string; error?: { code?: string; message?: string } }>(res);
+  if (!res.ok) {
+    throw new Error(body.error?.message || body.error?.code || `compile ${res.status}`);
+  }
+  return body;
 }
 
 export function indicesURL(code: string, frequency: string, from: string, to: string) {
@@ -139,15 +183,15 @@ export type LiveCollect = {
 };
 
 function collectLiveOrigin() {
+  const direct = process.env.NEXT_PUBLIC_COLLECT_ORIGIN;
+  if (direct && direct.startsWith("http")) {
+    return direct.replace(/\/$/, "");
+  }
   if (typeof window !== "undefined") {
     const h = window.location.hostname;
     if (h === "localhost" || h === "127.0.0.1") {
       return "http://127.0.0.1:8088";
     }
-  }
-  const direct = process.env.NEXT_PUBLIC_COLLECT_ORIGIN;
-  if (direct && direct.startsWith("http")) {
-    return direct.replace(/\/$/, "");
   }
   return API_BASE;
 }
@@ -194,6 +238,7 @@ export async function fetchLiveCollect(params: {
   const origin = collectLiveOrigin();
   let res = await fetch(`${origin}/v1/collect/live?${q.toString()}`, {
     cache: "no-store",
+    headers: officerHeaders(),
     signal: AbortSignal.timeout(20_000),
   });
   let body = await readJSON<LiveCollect>(res);
@@ -202,6 +247,7 @@ export async function fetchLiveCollect(params: {
     await new Promise((r) => setTimeout(r, 1500));
     res = await fetch(`${origin}/v1/collect/live?job=${encodeURIComponent(body.job_id)}`, {
       cache: "no-store",
+      headers: officerHeaders(),
       signal: AbortSignal.timeout(15_000),
     });
     body = await readJSON<LiveCollect>(res);

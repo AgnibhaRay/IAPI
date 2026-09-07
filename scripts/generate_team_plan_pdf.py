@@ -634,7 +634,7 @@ def build_story():
     ))
     story.append(Spacer(1, 3 * mm))
     story.append(p(
-        "<b>Deployment for SIH:</b> one VM / laptop via Docker Compose (API, worker, Postgres, Redis, web). "
+        "<b>Deployment for SIH:</b> one VM / laptop via Docker Compose (Go API, Go worker, Postgres, web). "
         "Three environments: <b>local</b> (mock only), <b>demo</b> (live fetch on 2–3 cells + fixtures for history), "
         "<b>staging</b> (full sample). Finale runs <b>demo</b>."
     ))
@@ -700,7 +700,7 @@ def build_story():
     story.append(Paragraph("8.5  Build order (do not invert this)", s["h2"]))
     story.append(p(
         "1. Schema + sample YAML &nbsp; 2. Mock adapter + fixture seeder (Diwali week included) &nbsp; "
-        "3. <b>Index engine + unit tests</b> &nbsp; 4. FastAPI + CSV &nbsp; 5. Dashboard national chart &nbsp; "
+        "3. <b>Index engine + unit tests</b> &nbsp; 4. Go API + CSV &nbsp; 5. Dashboard national chart &nbsp; "
         "6. REVIEW queue &nbsp; 7. One live adapter last &nbsp; 8. PPT."
     ))
     story.append(p(
@@ -714,13 +714,13 @@ def build_story():
     story.append(make_table(
         ["Layer", "Choice", "Reason"],
         [
-            ["Collectors", "Python 3.12, Playwright, httpx", "Fast adapters; SIH-friendly"],
-            ["Queue", "Redis + RQ or Celery", "Retries, rate limits, cron"],
-            ["API", "FastAPI", "Typed contracts, OpenAPI for jury"],
-            ["Database", "PostgreSQL 16", "Quotes, weights, lineage"],
+            ["API, jobs, index engine", "Go (net/http, pgx, goose)", "Index engine never parses HTML"],
+            ["Collectors", "Python 3.12 + Playwright (adapters only)", "CanonicalQuote JSON into Go"],
+            ["Queue / cron", "Go worker (asynq or in-process)", "Collect/compile; Redis optional"],
+            ["Database", "PostgreSQL 16 (Neon)", "Quotes, weights, lineage, audit_log"],
             ["Frontend", "Next.js (React)", "Officer dashboard"],
-            ["Auth", "JWT roles: public / officer / admin", "Quotes are not public dumps"],
-            ["Packaging", "Docker Compose", "One-command demo"],
+            ["Auth (v1)", "Shared officer API key on write routes", "JWT roles deferred"],
+            ["Packaging", "Docker (Render) + Compose locally", "One-command demo"],
         ],
         [content_w * 0.22, content_w * 0.34, content_w * 0.44],
     ))
@@ -773,7 +773,7 @@ def build_story():
         ["Seat", "Owns", "Delivers"],
         [
             ["Stats lead", "Spec, Jevons/Laspeyres, weights, missing-price rules", "Methodology page + unit-test cases for the engine"],
-            ["Backend A", "Schema, jobs, API, CSV export", "Postgres + FastAPI + compile job"],
+            ["Backend A", "Schema, jobs, API, CSV export", "Postgres + Go API + compile job"],
             ["Backend B / collectors", "Adapter protocol, mock, one live source", "collect_cell working in demo env"],
             ["Frontend", "Dashboard, REVIEW queue, charts", "Three screens: public index, routes, quotes"],
             ["Validation + data", "DGCA weights, fixtures, CPI overlay CSV", "90-day fixture including Diwali"],
@@ -859,7 +859,7 @@ def build_story():
             ["All", "Read this PDF. Confirm roles. Freeze series names (AAPI-*)."],
             ["Stats lead", "Write one page: spec + formulae + base date + weight year. Pick 20+5 routes."],
             ["Validation", "Download DGCA city-pair passengers; draft weights CSV; sketch Diwali fixture."],
-            ["Backend A", "Init repo, Docker Compose with Postgres/Redis, empty quotes table."],
+            ["Backend A", "Go API + Postgres; audit_log on quote review and compile finish."],
             ["Collectors", "Adapter protocol + mock that reads the fixture CSV."],
             ["Frontend", "Frame three screens; no need for real data yet."],
             ["PPT", "Draft idea-round text from sections 1–4 and 6. Deadline 20 September."],

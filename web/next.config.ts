@@ -7,6 +7,7 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname),
   env: {
     NEXT_PUBLIC_COLLECT_ORIGIN: apiOrigin,
+    NEXT_PUBLIC_OFFICER_KEY: process.env.IAPI_OFFICER_KEY ?? process.env.NEXT_PUBLIC_OFFICER_KEY ?? "",
   },
   async rewrites() {
     return [{ source: "/backend/:path*", destination: `${apiOrigin}/:path*` }];

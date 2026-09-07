@@ -106,11 +106,11 @@ func (s *Store) InTx(ctx context.Context, fn func(pgx.Tx) error) error {
 
 func (s *Store) SaveCompile(ctx context.Context, sampleID uuid.UUID, weightYear int, freq string, period time.Time, res index.Result, notes string) error {
 	return s.InTx(ctx, func(tx pgx.Tx) error {
-		return s.SaveCompileTx(ctx, tx, sampleID, weightYear, freq, period, res, notes)
+		return s.SaveCompileTx(ctx, tx, sampleID, weightYear, freq, period, res, notes, "system")
 	})
 }
 
-func (s *Store) SaveCompileTx(ctx context.Context, tx pgx.Tx, sampleID uuid.UUID, weightYear int, freq string, period time.Time, res index.Result, notes string) error {
+func (s *Store) SaveCompileTx(ctx context.Context, tx pgx.Tx, sampleID uuid.UUID, weightYear int, freq string, period time.Time, res index.Result, notes, actor string) error {
 	cov, flag := 0.0, domain.QualityOK
 	for _, p := range res.Points {
 		if p.Code == domain.CodeDomestic || (freq == domain.FreqMonthly && p.Code == domain.CodeMonthly) {
@@ -169,7 +169,12 @@ func (s *Store) SaveCompileTx(ctx context.Context, tx pgx.Tx, sampleID uuid.UUID
 			return err
 		}
 	}
-	return nil
+	if actor == "" {
+		actor = "system"
+	}
+	return AuditTx(ctx, tx, actor, "COMPILE_FINISHED", "compile_runs", runID, map[string]any{
+		"frequency": freq, "period": domain.FormatDate(period), "notes": notes,
+	})
 }
 
 type CompileBatch struct {
@@ -261,7 +266,9 @@ func (s *Store) FlushCompileBatch(ctx context.Context, b *CompileBatch) error {
 			return fmt.Errorf("quote_lineage copy: %w", err)
 		}
 	}
-	return nil
+	return s.Audit(ctx, "system", "COMPILE_FINISHED", "compile_runs", uuid.Nil, map[string]any{
+		"n_runs": len(b.Runs), "batch": true,
+	})
 }
 
 type IndexSeries struct {
@@ -408,13 +415,15 @@ type QuoteRow struct {
 	ConvFee  float64 `json:"conv_fee"`
 	Consumer float64 `json:"all_in_consumer"`
 	Airline  string  `json:"airline_iata"`
+	Flight   string  `json:"flight_key,omitempty"`
 	Status   string  `json:"status"`
 }
 
 func (s *Store) Quotes(ctx context.Context, origin, dest, date, status string) ([]QuoteRow, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT q.id::text, r.origin || '-' || r.dest, s.code, q.collection_date,
-		       q.all_in_cpi, q.conv_fee, q.all_in_consumer, coalesce(q.airline_iata,''), q.status
+		       q.all_in_cpi, q.conv_fee, q.all_in_consumer, coalesce(q.airline_iata,''),
+		       coalesce(q.flight_key,''), q.status
 		FROM quotes q
 		JOIN sample_cells c ON c.id = q.cell_id
 		JOIN routes r ON r.id = c.route_id
@@ -432,7 +441,7 @@ func (s *Store) Quotes(ctx context.Context, origin, dest, date, status string) (
 	for rows.Next() {
 		var row QuoteRow
 		var d time.Time
-		if err := rows.Scan(&row.ID, &row.Route, &row.Source, &d, &row.CPI, &row.ConvFee, &row.Consumer, &row.Airline, &row.Status); err != nil {
+		if err := rows.Scan(&row.ID, &row.Route, &row.Source, &d, &row.CPI, &row.ConvFee, &row.Consumer, &row.Airline, &row.Flight, &row.Status); err != nil {
 			return nil, err
 		}
 		row.Date = d.Format("2006-01-02")
