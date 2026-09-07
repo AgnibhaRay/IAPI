@@ -16,3 +16,4 @@ The app proxies `/backend/*` to `http://127.0.0.1:8088` (`IAPI_API_ORIGIN` to ov
 | `/spread` | AAPI-AIR vs AAPI-OTA vs AAPI-SPREAD |
 | `/quotes` | Filterable accepted quotes |
 | `/sample` | Locked basket + CPI specification |
+| `/architecture` | Interactive collection → compile → dashboard flow |

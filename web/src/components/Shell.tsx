@@ -11,6 +11,7 @@ const NAV = [
   { href: "/quotes", label: "Quotes" },
   { href: "/live", label: "Live collect" },
   { href: "/sample", label: "Sample" },
+  { href: "/architecture", label: "Architecture" },
 ];
 
 export function Shell({ children }: { children: React.ReactNode }) {
